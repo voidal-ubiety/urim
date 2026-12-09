@@ -19,6 +19,7 @@ from .shared import (
     to_answers,
     vendor_confidence,
 )
+from .validation import validate_native_answers
 
 PATH = "/v1/decisions"
 _NATIVE_TYPE = {"noul": "predicate", "choice": "choice", "score": "score"}
@@ -42,7 +43,7 @@ def encode(d: Definition, wire_model: str, input: Any) -> Any:
     }
 
 
-def _decode_one(name: str, a: dict[str, Any], sentinel: bool) -> RawAnswer | None:
+def _decode_one(name: str, q: Question, a: dict[str, Any], sentinel: bool) -> RawAnswer | None:
     t = a.get("type")
     if t == "predicate":
         p = num(a.get("probability"))
@@ -58,10 +59,15 @@ def _decode_one(name: str, a: dict[str, Any], sentinel: bool) -> RawAnswer | Non
             if isinstance(a.get("probabilities"), list)
             else []
         )
-        top = probs[argmax([-1.0 if (x := num(p.get("probability"))) is None else x for p in probs])] if probs else None
+        labels = list(q.options)
+        ps = []
+        for label in labels:
+            value = num(next((p.get("probability") for p in probs if p.get("label") == label), None))
+            ps.append(-1.0 if value is None else float(value))
+        selected = None if all(p < 0 for p in ps) else labels[argmax(ps)]
         return RawAnswer(
             name,
-            None if top is None else top.get("label"),
+            selected,
             vendor_confidence(a, sentinel),
             a.get("score"),
             a.get("confidence"),
@@ -71,19 +77,15 @@ def _decode_one(name: str, a: dict[str, Any], sentinel: bool) -> RawAnswer | Non
 
 
 def decode(d: Definition, tier: Tier, body: Any, *, unavailable_sentinel: bool = False) -> Decoded:
-    if not isinstance(body, dict) or not isinstance(body.get("answers"), list):
-        return nonconformant(tier, "response has no answers array")
-    names = list(d.questions.keys())
+    answers, issue = validate_native_answers(d, body, "decisions", unavailable_sentinel=unavailable_sentinel)
+    if answers is None:
+        return nonconformant(tier, issue or "invalid native answers")
     raws: dict[str, RawAnswer] = {}
-    for i, a in enumerate(body["answers"]):
-        if not isinstance(a, dict):
-            continue
-        name = a["name"] if isinstance(a.get("name"), str) else (names[i] if i < len(names) else None)
-        if name is None or name not in d.questions:
-            continue
-        if a.get("type") == "refusal":
+    for name, q in d.questions.items():
+        a = answers[name]
+        if a["type"] == "refusal":
             return DecodedFail(UrimError("refused", f'{tier.id} refused question "{name}"', tier=tier.id))
-        raw = _decode_one(name, a, unavailable_sentinel)
+        raw = _decode_one(name, q, a, unavailable_sentinel)
         if raw is not None:
             raws[name] = raw
     return to_answers(d, tier, raws, body)

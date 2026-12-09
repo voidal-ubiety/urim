@@ -1,4 +1,5 @@
 // C: definition helpers. Each returns frozen data; invalid shapes throw invalid_definition at module load.
+import { defineOrderedDecision, type OrderedDefinition } from "./decision-definition.ts";
 import { DESCRIPTORS } from "./descriptors.ts";
 import { FAILOVER_TYPES, invalidDefinition, type Issue } from "./errors.ts";
 import { deepFreeze } from "./freeze.ts";
@@ -56,11 +57,26 @@ const failoverIssues = (def: Definition): Issue[] =>
   def.failover.on.filter((t) => !FAILOVER_TYPES.has(t))
     .map((t) => ({ path: "failover.on", message: `"${t}" can never fail over` }));
 
-export const defineDecision = <I, Q extends Questions, Th extends Thresholds, T = AnswersOf<Q>>(
-  spec: Omit<Definition<I, Q, Th, T>, "confidence"> & { readonly confidence?: ConfidenceRule }): Definition<I, Q, Th, T> => {
+type LegacySpec<I, Q extends Questions, Th extends Thresholds, T> =
+  Omit<Definition<I, Q, Th, T>, "confidence"> & { readonly confidence?: ConfidenceRule };
+
+export function defineDecision<I, Q extends Questions, Th extends Thresholds, T = AnswersOf<Q>>(
+  spec: LegacySpec<I, Q, Th, T>,
+): Definition<I, Q, Th, T>;
+export function defineDecision<I>(spec: OrderedDefinition<I>): OrderedDefinition<I>;
+export function defineDecision<I, Q extends Questions, Th extends Thresholds, T = AnswersOf<Q>>(
+  spec: LegacySpec<I, Q, Th, T> | OrderedDefinition<I>,
+): Definition<I, Q, Th, T> | OrderedDefinition<I> {
+  if (isOrderedDefinition(spec)) return defineOrderedDecision(spec);
   // `confidence` is fixed by Urim (it names what the codecs compute); a caller value is ignored.
   const def: Definition<I, Q, Th, T> = { ...spec, confidence: CONFIDENCE_RULE };
   const issues = [...tierIssues(def), ...thresholdIssues(def), ...failoverIssues(def)];
   if (issues.length > 0) throw invalidDefinition(issues);
   return deepFreeze({ ...def, failover: { on: [...def.failover.on] } });
-};
+}
+
+function isOrderedDefinition<I>(
+  spec: { readonly questions: Questions | OrderedDefinition<I>["questions"]; readonly input: OrderedDefinition<I>["input"] },
+): spec is OrderedDefinition<I> {
+  return Array.isArray(spec.questions);
+}

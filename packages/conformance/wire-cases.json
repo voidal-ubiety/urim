@@ -1,0 +1,129 @@
+{
+  "evidenceKind": "synthetic",
+  "oracle": "hand_authored_urim_wire_policy",
+  "maxBytes": 4194304,
+  "choiceOrder": [
+    {
+      "id": "numeric",
+      "options": [{"id":"10","description":"Ten"},{"id":"2","description":"Two"},{"id":"1","description":"One"}],
+      "criteriaBytes": "{\"10\":\"Ten\",\"2\":\"Two\",\"1\":\"One\"}",
+      "probabilities": [{"value":"1","probability":0.1},{"value":"10","probability":0.2},{"value":"2","probability":0.7}],
+      "selected": "2"
+    },
+    {
+      "id": "named",
+      "options": [{"id":"billing","description":"Billing issue"},{"id":"technical","description":"Technical issue"},{"id":"fraud","description":"Suspected fraud"}],
+      "criteriaBytes": "{\"billing\":\"Billing issue\",\"technical\":\"Technical issue\",\"fraud\":\"Suspected fraud\"}",
+      "probabilities": [{"value":"fraud","probability":0.1},{"value":"billing","probability":0.2},{"value":"technical","probability":0.7}],
+      "selected": "technical"
+    }
+  ],
+  "cases": [
+    {
+      "id": "json",
+      "accepted": true
+    },
+    {
+      "id": "suffix",
+      "accepted": true
+    },
+    {
+      "id": "charset",
+      "accepted": true
+    },
+    {
+      "id": "string_syntax",
+      "accepted": true
+    },
+    {
+      "id": "sibling_names",
+      "accepted": true
+    },
+    {
+      "id": "exact_limit",
+      "accepted": true
+    },
+    {
+      "id": "depth_limit",
+      "accepted": true
+    },
+    {
+      "id": "large_length_small_body",
+      "accepted": true
+    },
+    {
+      "id": "missing_media",
+      "accepted": false
+    },
+    {
+      "id": "wrong_media",
+      "accepted": false
+    },
+    {
+      "id": "malformed",
+      "accepted": false
+    },
+    {
+      "id": "duplicate_root",
+      "accepted": false
+    },
+    {
+      "id": "duplicate_escaped",
+      "accepted": false
+    },
+    {
+      "id": "invalid_utf8",
+      "accepted": false
+    },
+    {
+      "id": "over_limit",
+      "accepted": false
+    },
+    {
+      "id": "small_length_large_body",
+      "accepted": false
+    },
+    {
+      "id": "too_deep",
+      "accepted": false
+    },
+    {
+      "id": "error_html",
+      "accepted": false,
+      "status": 401,
+      "error": "auth"
+    },
+    {
+      "id": "error_large",
+      "accepted": false,
+      "status": 429,
+      "error": "rate_limited"
+    },
+    {
+      "id": "transfer_failure",
+      "accepted": false,
+      "error": "provider_unavailable"
+    },
+    {
+      "id": "cancel_transfer",
+      "accepted": false,
+      "error": "cancelled"
+    },
+    {
+      "id": "utf8_split",
+      "accepted": true
+    },
+    {
+      "id": "utf8_over_limit",
+      "accepted": false
+    },
+    {
+      "id": "tiny_chunks",
+      "accepted": true
+    },
+    {
+      "id": "empty_chunks",
+      "accepted": true
+    }
+  ]
+}

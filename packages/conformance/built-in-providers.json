@@ -1,0 +1,32 @@
+{
+  "systemone": {
+    "provider": "typesafe",
+    "selector": "jev-latest",
+    "reportedModel": "jev-1.14.0",
+    "endpoint": "https://api.typesafe.ai/v1/systemone",
+    "credentialEnv": "TYPESAFE_API_KEY",
+    "source": "https://docs.typesafe.ai/api/system-one.md",
+    "pocVectors": [
+      {"result": "binary_upper", "request": "systemone_custom_criteria"},
+      {"result": "ordinal_expectation", "request": "systemone_ordinal_request"}
+    ]
+  },
+  "decisions": {
+    "provider": "openai",
+    "selector": "gpt-6-luna",
+    "reportedModel": "gpt-6-luna",
+    "endpoint": "https://api.openai.com/v1/decisions",
+    "credentialEnv": "OPENAI_API_KEY",
+    "source": "https://developers.openai.com/api/docs/guides/decisions",
+    "pocVectors": [
+      {"result": "alias_identity", "request": "decisions_binary_request"},
+      {"result": "unsupported_criteria"},
+      {"result": "ordinal_tie", "request": "decisions_ordinal_request"},
+      {"result": "integer_order"},
+      {"result": "reordered_named_answers"},
+      {"result": "partial_refusal"},
+      {"result": "strict_refusal"},
+      {"result": "missing_confidence"}
+    ]
+  }
+}

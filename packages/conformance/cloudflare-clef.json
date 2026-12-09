@@ -1,0 +1,78 @@
+{
+  "source": "https://developers.cloudflare.com/workers-ai/models/clef-flash/",
+  "requestSchema": "https://developers.cloudflare.com/workers-ai/models/clef-flash/schema-input.json",
+  "requestSchemaSha256": "9f6014fdb6f1d3cc32e1f8d01262b9f137743f0590402940c28f8a45114cb683",
+  "responseSchema": "https://developers.cloudflare.com/workers-ai/models/clef-flash/schema-output.json",
+  "responseSchemaSha256": "cd1e3d0ecbfa98b5b888b673ffa52587dbf920a12b3e19233c9be90f37b48865",
+  "rest": "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+  "errors": "https://developers.cloudflare.com/workers-ai/platform/errors/",
+  "provenance": "Published model schema and Workers AI REST envelope. Account, state, answers, status variations and headers are synthetic offline controls.",
+  "accountId": "0123456789abcdef0123456789abcdef",
+  "model": "clef-flash",
+  "apiVersion": "v4",
+  "endpoint": "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/run/@cf/cloudflare/clef-flash",
+  "state": {"subject": "Checkout fails after payment", "customersAffected": 12},
+  "questions": [
+    {"id": "needs_escalation", "kind": "binary", "instructions": "Does this require escalation?", "criteria": {"yes": "Customers cannot pay", "no": "Payments work"}},
+    {"id": "queue", "kind": "choice", "instructions": "Choose the owning queue.", "options": [
+      {"id": "10", "description": "Checkout"}, {"id": "2", "description": "Billing"}, {"id": "1", "description": "General"}
+    ]},
+    {"id": "severity", "kind": "ordinal", "instructions": "Rate the impact.", "levels": [
+      {"id": "low", "description": "Minor"}, {"id": "medium", "description": "Major"}, {"id": "high", "description": "Critical"}
+    ]}
+  ],
+  "wire": {
+    "model": "clef-flash",
+    "state": {"subject": "Checkout fails after payment", "customersAffected": 12},
+    "questions": {
+      "needs_escalation": {"type": "noul", "instructions": "Does this require escalation?", "criteria": {"true": "Customers cannot pay", "false": "Payments work"}},
+      "queue": {"type": "choice", "instructions": "Choose the owning queue.", "criteria": {"10": "Checkout", "2": "Billing", "1": "General"}},
+      "severity": {"type": "score", "instructions": "Rate the impact.", "criteria": ["Minor", "Major", "Critical"]}
+    }
+  },
+  "reply": {
+    "success": true,
+    "errors": [],
+    "messages": [],
+    "result": {
+      "model": "clef-flash",
+      "usage": {"input_tokens": 42, "output_tokens": 0},
+      "answers": {
+        "severity": {"type": "score", "score": 1.7, "probabilities": {"0": 0.1, "1": 0.1, "2": 0.8}, "legend": {"0": "Minor", "1": "Major", "2": "Critical"}, "confidence": 0.8},
+        "queue": {"type": "choice", "choice": "10", "probabilities": {"1": 0.1, "2": 0.2, "10": 0.7}, "confidence": 0.7},
+        "needs_escalation": {"type": "noul", "noul": 0.95}
+      }
+    }
+  },
+  "cases": [
+    {"id": "wrapped-answers", "attempts": ["ok"]},
+    {"id": "missing-model", "omit": "model", "attempts": ["nonconformant_response"]},
+    {"id": "missing-usage", "omit": "usage", "attempts": ["nonconformant_response"]},
+    {"id": "unsigned-metadata", "omit": "usage", "outerMetadata": true, "attempts": ["nonconformant_response"]},
+    {"id": "binding-payload", "flat": true, "attempts": ["nonconformant_response"]},
+    {"id": "success-with-errors", "conflict": true, "attempts": ["nonconformant_response"]},
+    {"id": "invalid-json", "raw": "{\"result\":", "attempts": ["nonconformant_response"]},
+    {"id": "unsupported-response-media", "media": "application/octet-stream", "attempts": ["nonconformant_response"]},
+    {"id": "request-denied", "status": 403, "code": 5018, "attempts": ["auth"]},
+    {"id": "redirect", "status": 302, "redirect": true, "attempts": ["invalid_request"]},
+    {"id": "application-denied", "code": 3041, "attempts": ["auth"]},
+    {"id": "application-denied-with-result", "code": 5018, "withResult": true, "attempts": ["auth"]},
+    {"id": "unmapped-error", "code": 9999, "attempts": ["invalid_request"]},
+    {"id": "application-timeout", "code": 3007, "attempts": ["timeout"]},
+    {"id": "account-quota", "status": 429, "code": 3036, "attempts": ["rate_limited"]},
+    {"id": "http-outage", "status": 503, "attempts": ["provider_unavailable", "ok"]},
+    {"id": "http-capacity", "status": 429, "code": 3040, "attempts": ["provider_unavailable", "ok"]},
+    {"id": "application-capacity", "code": 3040, "attempts": ["provider_unavailable", "ok"]},
+    {"id": "malformed-error", "code": "3040", "attempts": ["nonconformant_response"]},
+    {"id": "permission-over-capacity", "status": 403, "code": 3040, "attempts": ["auth"]},
+    {"id": "different-account", "replace": ["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"], "attempts": ["invalid_definition"]},
+    {"id": "different-host", "replace": ["api.cloudflare.com", "example.invalid"], "attempts": ["invalid_definition"]},
+    {"id": "different-model-path", "replace": ["clef-flash", "clef"], "attempts": ["invalid_definition"]},
+    {"id": "different-version", "version": "v5", "attempts": ["invalid_definition"]},
+    {"id": "unsupported-model", "model": "clef", "attempts": ["invalid_definition"]},
+    {"id": "unsupported-feature", "feature": true, "attempts": ["invalid_definition"]},
+    {"id": "body-model-mismatch", "wirePatch": {"model": "clef"}, "attempts": ["invalid_definition"]},
+    {"id": "unsupported-request-media", "wirePatch": {"images": ["data:image/png;base64,AA=="]}, "attempts": ["invalid_definition"]},
+    {"id": "malformed-question", "questionId": "needs escalation", "attempts": []}
+  ]
+}

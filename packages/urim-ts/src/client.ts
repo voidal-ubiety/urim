@@ -1,3 +1,4 @@
+import { descriptorPinIssues } from "./lock.ts";
 // A: the edge. createClient binds adapters/env/clock/hooks; decide is the one thin I/O loop over the pure plan.
 // Everything it decides is delegated to calculations: planAttempts, nextStep, encode/decode, resolveCuts, buildEnvelope.
 import { encodeRequest, decodeReply, requestIdOf, type TokenUsage } from "./camps/index.ts";
@@ -54,7 +55,7 @@ const prodProblems = (def: Definition, lock: Lock | undefined): string[] => {
   if (lock === undefined) return [`${def.contract}: no lock`];
   const hash = emit(def).hash;
   if (lock.contract.hash !== hash) return [`${def.contract}: lock hash ${lock.contract.hash} != emitted ${hash}`];
-  return missingCuts(def, lock).map((m) => `${def.contract}: no cutoff for ${m}`);
+  return [...descriptorPinIssues(def, lock), ...missingCuts(def, lock).map((m) => `${def.contract}: no cutoff for ${m}`)];
 };
 
 /** Fix 2: every tier of a registered decision needs an adapter (exact provider or the "*" test double). */
@@ -82,7 +83,7 @@ const lockFor = (locks: readonly Lock[] | undefined, def: Definition): Lock | un
 // deadlineSpent: this attempt ended because the deadline timer fired (not because an adapter reported a timeout).
 type AttemptResult = { ok: true; reply: WireReply } | { ok: false; error: UrimError; deadlineSpent?: true };
 
-const sendOnce = async (adapter: Adapter, tier: Tier, req: ReturnType<typeof encodeRequest>, credential: string,
+export const sendOnce = async (adapter: Adapter, tier: Tier, req: ReturnType<typeof encodeRequest>, credential: string,
   fetchFn: typeof fetch, signal: AbortSignal | undefined, remainingMs: number | undefined): Promise<AttemptResult> => {
   if (remainingMs !== undefined && remainingMs <= 0) {
     return { ok: false, error: new UrimError("timeout", `deadline exhausted before ${tier.id}`, { tier: tier.id }), deadlineSpent: true };
@@ -159,6 +160,8 @@ export const createClient = (deps: ClientDeps): Client => {
     if (mode === "prod" && !registered.has(def)) {
       return fail(new UrimError("lock_violation", `${def.contract} was not checked at startup (pass it in decisions)`), []);
     }
+    const pinError = () => mode === "prod" ? prodProblems(def, lockFor(deps.locks, def)).join("; ") : "";
+    if (pinError()) return fail(new UrimError("lock_violation", pinError()), []);
     const parsed = def.input.parse(input);
     if (!parsed.ok) return fail(new UrimError("invalid_input", "input does not match the schema", { issues: parsed.issues }), []);
     const prepared = def.prepare === undefined ? parsed.value : def.prepare(parsed.value);
@@ -181,12 +184,18 @@ export const createClient = (deps: ClientDeps): Client => {
       const t0 = now();
       const remaining = deadlineMs === undefined ? undefined : deadlineSpent ? 0 : deadlineMs - (t0 - started);
       const credential = adapter.credentialEnv === undefined ? "" : deps.env?.[adapter.credentialEnv] ?? "";
-      const sent = await sendOnce(adapter, step.tier, encodeRequest(def, step.tier, prepared), credential,
+      if (pinError()) return fail(new UrimError("lock_violation", pinError()), attempts);
+      const guarded: Adapter = { ...adapter, send: (req, io) => {
+        if (pinError()) throw new UrimError("lock_violation", pinError());
+        return adapter.send(req, io);
+      } };
+      const sent = await sendOnce(guarded, step.tier, encodeRequest(def, step.tier, prepared), credential,
         deps.fetch ?? globalThis.fetch, opts.signal, remaining);
       if (!sent.ok && sent.deadlineSpent === true) deadlineSpent = true;
+      if (pinError()) return fail(new UrimError("lock_violation", pinError()), [...attempts, { tier: step.tier.id, outcome: "lock_violation", latencyMs: now() - t0 }]);
       const decoded = sent.ok ? decodeReply(def, step.tier, sent.reply) : sent;
       const latencyMs = now() - t0;
-      const rid = sent.ok ? requestIdOf(step.tier, sent.reply) : undefined;
+      const rid = sent.ok ? requestIdOf(step.tier, sent.reply) : sent.error.requestId;
       if (rid !== undefined) requestIds[step.tier.id] = rid;
       if (decoded.ok && sent.ok) {
         attempts.push({ tier: step.tier.id, outcome: "ok", latencyMs });

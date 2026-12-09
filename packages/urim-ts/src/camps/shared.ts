@@ -60,13 +60,13 @@ export const toAnswers = (def: Definition, tier: Tier, raws: ReadonlyMap<string,
   for (const [name, q] of Object.entries(def.questions)) {
     const raw = raws.get(name);
     if (raw === undefined) return nonconformant(tier, `question "${name}" not answered`);
-    if (typeof raw.label !== "string" || !(raw.label in q.options)) {
+    if (typeof raw.label !== "string" || !Object.hasOwn(q.options, raw.label)) {
       return nonconformant(tier, `question "${name}" answered outside its labels`);
     }
     const confidence = unit(raw.confidence);
-    answers[name] = { value: raw.label, confidence, confidenceSource: confidence === null ? null : raw.confidenceSource,
+    Object.defineProperty(answers, name, { enumerable: true, configurable: true, writable: true, value: { value: raw.label, confidence, confidenceSource: confidence === null ? null : raw.confidenceSource,
       confidenceFormula: confidence === null ? null : raw.confidenceSource === "urim_derived" ? "systemone_normalized" : "vendor_unspecified",
-      native: { name: raw.name, value: raw.nativeValue, confidence: raw.nativeConfidence ?? null } };
+      native: { name: raw.name, value: raw.nativeValue, confidence: raw.nativeConfidence ?? null } } });
   }
   const model = typeof body["model"] === "string" ? body["model"] : null;
   return { ok: true, answers, usage: usageOf(body), model };

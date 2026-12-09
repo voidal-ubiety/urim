@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
 from .camps.shared import TokenUsage
 from .freeze import deep_freeze
@@ -15,7 +15,6 @@ from .types import (
     ContractRef,
     Cost,
     Cut,
-    Definition,
     Envelope,
     EnvelopeTier,
     Fallback,
@@ -27,7 +26,15 @@ from .types import (
 )
 
 
-def _fallback(d: Definition, tier: Tier, attempts: Sequence[Attempt]) -> Fallback | None:
+class EnvelopeDefinition(Protocol):
+    @property
+    def contract(self) -> str: ...
+
+    @property
+    def tiers(self) -> Sequence[Tier]: ...
+
+
+def _fallback(d: EnvelopeDefinition, tier: Tier, attempts: Sequence[Attempt]) -> Fallback | None:
     primary = d.tiers[0] if d.tiers else None
     if primary is None or primary.id == tier.id:
         return None
@@ -68,7 +75,7 @@ def _usage(tier: Tier, prices: PriceTable | None, usage: TokenUsage | None) -> U
 
 def build_envelope(
     *,
-    d: Definition,
+    d: EnvelopeDefinition,
     contract_hash: str,
     tier: Tier,
     answers: Mapping[str, Answer],

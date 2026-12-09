@@ -1,6 +1,6 @@
 {
   "constructible": {
-    "okCount": 6,
+    "okCount": 7,
     "failing": [
       {
         "provider": "microsoft",
@@ -9,6 +9,10 @@
       {
         "provider": "cloudflare",
         "message": "cloudflare: descriptor needs URL/auth options this slice does not support"
+      },
+      {
+        "provider": "aws",
+        "message": "aws: descriptor needs URL/auth options this slice does not support"
       }
     ]
   },
@@ -95,7 +99,7 @@
           "ok": false,
           "error": {
             "type": "nonconformant_response",
-            "message": "response has no answers map",
+            "message": "response has no native answers",
             "tier": "fake-systemone/jev@1.14.0"
           },
           "attempts": [
@@ -131,7 +135,7 @@
           "ok": false,
           "error": {
             "type": "nonconformant_response",
-            "message": "response has no answers map",
+            "message": "response has no native answers",
             "tier": "fake-systemone/jev@1.14.0"
           },
           "attempts": [
@@ -304,18 +308,20 @@
       "expected": {
         "adapter": {
           "error": {
-            "threw": true
+            "type": "provider_unavailable",
+            "message": "transport failed while sending or receiving",
+            "tier": "fake-systemone/jev@1.14.0"
           }
         },
         "decide": {
           "ok": false,
           "error": {
-            "type": "internal",
-            "message": "adapter threw for fake-systemone/jev@1.14.0",
-            "tier": "fake-systemone/jev@1.14.0"
+            "type": "invalid_definition",
+            "message": "no adapter for provider cloudflare",
+            "tier": "cloudflare/clef-flash@x.y.z"
           },
           "attempts": [
-            "internal"
+            "provider_unavailable"
           ]
         },
         "fetchCalls": 1
@@ -332,18 +338,20 @@
       "expected": {
         "adapter": {
           "error": {
-            "threw": true
+            "type": "provider_unavailable",
+            "message": "transport failed while sending or receiving",
+            "tier": "fake-systemone/jev@1.14.0"
           }
         },
         "decide": {
           "ok": false,
           "error": {
-            "type": "internal",
-            "message": "adapter threw for fake-systemone/jev@1.14.0",
-            "tier": "fake-systemone/jev@1.14.0"
+            "type": "invalid_definition",
+            "message": "no adapter for provider cloudflare",
+            "tier": "cloudflare/clef-flash@x.y.z"
           },
           "attempts": [
-            "internal"
+            "provider_unavailable"
           ]
         },
         "fetchCalls": 1
@@ -387,18 +395,20 @@
       "expected": {
         "adapter": {
           "error": {
-            "threw": true
+            "type": "provider_unavailable",
+            "message": "transport failed while sending or receiving",
+            "tier": "fake-systemone/jev@1.14.0"
           }
         },
         "decide": {
           "ok": false,
           "error": {
-            "type": "internal",
-            "message": "adapter threw for fake-systemone/jev@1.14.0",
-            "tier": "fake-systemone/jev@1.14.0"
+            "type": "invalid_definition",
+            "message": "no adapter for provider cloudflare",
+            "tier": "cloudflare/clef-flash@x.y.z"
           },
           "attempts": [
-            "internal"
+            "provider_unavailable"
           ]
         },
         "fetchCalls": 1

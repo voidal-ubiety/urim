@@ -3,7 +3,43 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal, get_args
+
+
+class FailureReason(StrEnum):
+    """Reasons an ordered decision policy can explicitly route to another tier."""
+
+    TIMEOUT = "timeout"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
+    RATE_LIMITED = "rate_limited"
+    QUOTA_EXCEEDED = "quota_exceeded"
+    NONCONFORMANT_RESPONSE = "nonconformant_response"
+    BUDGET = "budget"
+    ACCEPTANCE_FAILED = "acceptance_failed"
+
+
+class ErrorCode(StrEnum):
+    """All codes reported by the decision clients, including terminal errors."""
+
+    TIMEOUT = FailureReason.TIMEOUT.value
+    PROVIDER_UNAVAILABLE = FailureReason.PROVIDER_UNAVAILABLE.value
+    RATE_LIMITED = FailureReason.RATE_LIMITED.value
+    QUOTA_EXCEEDED = FailureReason.QUOTA_EXCEEDED.value
+    NONCONFORMANT_RESPONSE = FailureReason.NONCONFORMANT_RESPONSE.value
+    BUDGET = FailureReason.BUDGET.value
+    ACCEPTANCE_FAILED = FailureReason.ACCEPTANCE_FAILED.value
+    INVALID_INPUT = "invalid_input"
+    INVALID_DEFINITION = "invalid_definition"
+    LOCK_VIOLATION = "lock_violation"
+    AUTH = "auth"
+    INVALID_REQUEST = "invalid_request"
+    REFUSED = "refused"
+    LIMIT_EXCEEDED = "limit_exceeded"
+    CANCELLED = "cancelled"
+    ALL_TIERS_FAILED = "all_tiers_failed"
+    INTERNAL = "internal"
+
 
 ErrorType = Literal[
     "invalid_input",
@@ -25,10 +61,12 @@ ErrorType = Literal[
 ]
 ERROR_TYPES: frozenset[str] = frozenset(get_args(ErrorType))
 
-#: Types that ``failover.on`` may list. Everything else always abstains.
-FAILOVER_TYPES: frozenset[str] = frozenset(
-    {"timeout", "provider_unavailable", "rate_limited", "quota_exceeded", "nonconformant_response", "budget"}
-)
+# Persisted policies use these plain wire strings. The legacy client predates ordered acceptance.
+_LegacyFallbackValue = Literal[
+    "timeout", "provider_unavailable", "rate_limited", "quota_exceeded", "nonconformant_response", "budget"
+]
+FallbackValue = _LegacyFallbackValue | Literal["acceptance_failed"] | FailureReason
+FAILOVER_TYPES: frozenset[str] = frozenset(get_args(_LegacyFallbackValue))
 
 
 @dataclass(frozen=True)

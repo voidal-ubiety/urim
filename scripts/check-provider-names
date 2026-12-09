@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Fails if the first provider's vendor name appears (any case) in a tracked file outside provider source.
-# Only the provider descriptors and the shipped adapter entries may name it; tests and fixtures use the
-# neutral fake-systemone id. In the private repo only the publicly synced paths (.public-paths) are checked.
+# Provider descriptors/adapter entries and the POC contract's source-citation README may name it
+# for its source citations. The installed consumer and built-in controls use the
+# real provider ID to exercise built-in adapter and credential selection.
+# The rest of the tests and fixtures use neutral fake-systemone IDs. In the private repo
+# only the publicly synced paths (.public-paths) are checked.
 #   Usage: scripts/check-provider-names [repo-dir]      (bash 3.2 safe)
 set -euo pipefail
 repo="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -11,6 +14,12 @@ packages/urim-ts/src/descriptors.ts
 packages/urim-ts/src/adapters/index.ts
 packages/urim-py/src/urim/descriptors.py
 packages/urim-py/src/urim/adapters.py
+packages/contracts/poc-1/README.md
+packages/conformance/built-in-providers.json
+packages/conformance/consumer.mts
+packages/conformance/consumer.py
+packages/conformance/first-user.mts
+packages/conformance/first_user.py
 '
 # Publicly synced prefixes, one per line (empty = every tracked file). No arrays: bash 3.2 + set -u.
 scope=""
@@ -40,4 +49,4 @@ if [ -n "$bad" ]; then
   printf 'vendor name outside provider source (use fake-systemone in tests):\n%s' "$bad" >&2
   exit 1
 fi
-echo "vendor name only in provider source"
+echo "vendor name only in approved provider source or contract documentation"

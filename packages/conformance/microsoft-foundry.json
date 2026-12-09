@@ -1,0 +1,75 @@
+{
+  "source": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision",
+  "imageReference": "https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/introducing-microsoft-decision-1-1-build-faster-more-efficient-ai-applications-w/4573877",
+  "responseReference": "https://github.com/langchain-ai/langchain-azure/blob/a530e25add7b2f2262eb81f658093c477d4c6fe0/libs/azure-ai/tests/unit_tests/test_microsoft_decisions.py#L64",
+  "provenance": "Microsoft Learn documents the resource route, deployment selector, state, questions, and supported authentication. The linked System One client tests are synthetic response-shape evidence, including a score without a legend. All endpoints, state, labels, replies, and timing in this fixture are synthetic.",
+  "resourceEndpoint": "https://urim-triage.services.ai.azure.com",
+  "deployment": "triage-production",
+  "apiVersion": "v1",
+  "endpoint": "https://urim-triage.services.ai.azure.com/providers/microsoft/v1/systemone",
+  "state": {"subject": "Checkout has failed since morning", "previousContacts": 0},
+  "questions": [
+    {"id": "repeat", "kind": "binary", "instructions": "Has the customer contacted us before?", "criteria": {"yes": "There was an earlier contact", "no": "This is the first contact"}},
+    {"id": "queue", "kind": "choice", "instructions": "Choose the support team.", "options": [
+      {"id": "10", "description": "Checkout"}, {"id": "2", "description": "Billing"}, {"id": "1", "description": "Accounts"}
+    ]},
+    {"id": "severity", "kind": "ordinal", "instructions": "Rate the incident.", "levels": [
+      {"id": "low", "description": "Minor"}, {"id": "medium", "description": "Major"}, {"id": "high", "description": "Critical"}
+    ]}
+  ],
+  "wire": {
+    "model": "triage-production",
+    "state": {"subject": "Checkout has failed since morning", "previousContacts": 0},
+    "questions": {
+      "repeat": {"type": "noul", "instructions": "Has the customer contacted us before?", "criteria": {"true": "There was an earlier contact", "false": "This is the first contact"}},
+      "queue": {"type": "choice", "instructions": "Choose the support team.", "criteria": {"10": "Checkout", "2": "Billing", "1": "Accounts"}},
+      "severity": {"type": "score", "instructions": "Rate the incident.", "criteria": ["Minor", "Major", "Critical"]}
+    }
+  },
+  "reply": {
+    "model": "microsoft-decision-1.1",
+    "usage": {"input_tokens": 30, "output_tokens": 0},
+    "answers": {
+      "severity": {"type": "score", "score": 1.65, "probabilities": {"0": 0.1, "1": 0.15, "2": 0.75}, "confidence": 0.61},
+      "queue": {"type": "choice", "choice": "10", "probabilities": {"1": 0.05, "2": 0.15, "10": 0.8}, "confidence": 0.74},
+      "repeat": {"type": "noul", "noul": 0}
+    }
+  },
+  "cases": [
+    {"id": "key-environment", "headers": ["api-key", "env-key"], "attempts": ["ok"]},
+    {"id": "key-override-other-resource", "resource": "https://urim-other.services.ai.azure.com", "override": "other-key", "headers": ["api-key", "other-key"], "attempts": ["ok"]},
+    {"id": "key-empty-override", "override": "", "sends": 0, "attempts": ["auth"]},
+    {"id": "entra-environment", "auth": "entra", "headers": ["authorization", "Bearer env-token"], "attempts": ["ok"]},
+    {"id": "entra-refresh", "auth": "entra", "refresh": true, "repeat": 2, "headers": ["authorization", "Bearer token-"], "attempts": ["ok"]},
+    {"id": "entra-override", "auth": "entra", "refresh": true, "override": "explicit-token", "headers": ["authorization", "Bearer explicit-token"], "attempts": ["ok"]},
+    {"id": "entra-empty-override", "auth": "entra", "refresh": true, "override": "", "sends": 0, "attempts": ["auth"]},
+    {"id": "entra-source-failure", "auth": "entra", "refresh": true, "throw": true, "sends": 0, "attempts": ["auth"]},
+    {"id": "entra-empty-source", "auth": "entra", "refresh": true, "emptyToken": true, "sends": 0, "attempts": ["auth"]},
+    {"id": "missing-answers", "omit": "answers", "attempts": ["nonconformant_response"]},
+    {"id": "missing-model", "omit": "model", "attempts": ["ok"]},
+    {"id": "missing-usage", "omit": "usage", "attempts": ["ok"]},
+    {"id": "invalid-usage", "badUsage": true, "attempts": ["nonconformant_response"]},
+    {"id": "wrong-native-model", "returned": "microsoft-decision-1", "attempts": ["nonconformant_response"]},
+    {"id": "score-legend", "legend": {"0": "Minor", "1": "Major", "2": "Critical"}, "attempts": ["ok"]},
+    {"id": "wrong-score-legend", "legend": {"0": "Major", "1": "Minor", "2": "Critical"}, "attempts": ["nonconformant_response"]},
+    {"id": "unknown-refusal-shape", "fakeRefusal": true, "attempts": ["nonconformant_response"]},
+    {"id": "credential-denied", "status": 401, "attempts": ["auth"]},
+    {"id": "permission-denied", "status": 403, "attempts": ["auth"]},
+    {"id": "vendor-invalid-deployment", "status": 422, "attempts": ["invalid_request"]},
+    {"id": "rate-limit", "status": 429, "attempts": ["rate_limited"]},
+    {"id": "outage", "status": 503, "attempts": ["provider_unavailable", "ok"]},
+    {"id": "redirect", "status": 302, "attempts": ["invalid_request"]},
+    {"id": "other-deployment", "model": "unconfigured-deployment", "sends": 0, "error": "invalid_definition"},
+    {"id": "other-resource", "targetEndpoint": "https://unconfigured.services.ai.azure.com/providers/microsoft/v1/systemone", "sends": 0, "error": "invalid_definition"},
+    {"id": "other-path", "targetEndpoint": "https://urim-triage.services.ai.azure.com/models", "sends": 0, "error": "invalid_definition"},
+    {"id": "other-api-version", "version": "v2", "sends": 0, "error": "invalid_definition"},
+    {"id": "image-state", "imageState": true, "sends": 0, "error": "invalid_input"},
+    {"id": "bracket-image-in-state", "bracketImageState": true, "sends": 0, "error": "invalid_input"},
+    {"id": "image-question", "imageQuestion": true, "sends": 0, "error": "invalid_definition"},
+    {"id": "wrong-state-shape", "badInput": true, "sends": 0, "error": "invalid_input"},
+    {"id": "image-instructions", "imageInstructions": true, "sends": 0, "error": "invalid_definition"},
+    {"id": "image-binary-yes", "imageBinaryCriterion": "yes", "sends": 0, "error": "invalid_definition"},
+    {"id": "image-binary-no", "imageBinaryCriterion": "no", "sends": 0, "error": "invalid_definition"},
+    {"id": "image-ordinal-description", "imageOrdinal": true, "sends": 0, "error": "invalid_definition"}
+  ]
+}

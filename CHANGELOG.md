@@ -5,6 +5,11 @@ Release notes for the `urim` packages: `@voidal-ubiety/urim` on npm (TypeScript,
 ## Unreleased
 
 ### Added
+
+- Opt-in Microsoft-Decision-1.1 adapter for existing Foundry deployments with API-key or Entra authentication.
+- Opt-in Cloudflare Workers AI REST adapter for account-scoped Clef Flash JSON decisions in TypeScript and Python.
+- Opt-in Gemini Decisions v1beta adapter for text decisions in TypeScript and Python. The
+  adapter serializes JSON object state as text and stops routing on whole-request safety blocks.
 - `scripts/dev`: one developer entry point with `setup`, `test [py|ts]`, `check`, `build`, `pack-check`, `clean [--all]` and `help`. `setup` installs the `httpx` extra so no tests skip.
 
 ## 0.0.1-alpha.1 (2026-11-04)

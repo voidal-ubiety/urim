@@ -3,13 +3,13 @@ import { deepFreeze } from "./freeze.ts";
 import type { Answers, Attempt, Cut, Definition, Envelope, Fallback, PriceTable, Tier, Usage } from "./types.ts";
 
 export type EnvelopeParts = {
-  readonly def: Definition; readonly contractHash: string; readonly tier: Tier; readonly answers: Answers;
+  readonly def: Pick<Definition, "contract" | "tiers">; readonly contractHash: string; readonly tier: Tier; readonly answers: Answers;
   readonly cuts: Readonly<Record<string, Cut>>; readonly attempts: readonly Attempt[];
   readonly requestIds: Readonly<Record<string, string>>; readonly at: string;
   readonly prices?: PriceTable; readonly providerUsage?: Usage; readonly raw?: unknown; readonly interpretFailed?: boolean;
 };
 
-const fallbackFor = (def: Definition, tier: Tier, attempts: readonly Attempt[]): Fallback | null => {
+const fallbackFor = (def: Pick<Definition, "contract" | "tiers">, tier: Tier, attempts: readonly Attempt[]): Fallback | null => {
   const primary = def.tiers[0];
   if (primary === undefined || primary.id === tier.id) return null;
   const failed = attempts.filter((a) => a.tier !== tier.id);

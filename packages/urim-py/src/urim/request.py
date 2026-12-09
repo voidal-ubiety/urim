@@ -1,0 +1,338 @@
+"""Pure compilation using explicit scoped configuration, never dispatch/access attestation."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import fields
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from .boundary import from_json, json_name, to_json
+from .canonical import canonicalize, sha256
+from .decision_definition import DefinitionV2, define_decision_v2
+from .decision_types import (
+    CapabilityProfile,
+    CapabilityRefV2,
+    CompiledRequestV2,
+    CompiledWireV2,
+    CompileFailureV2,
+    CompileResultV2,
+    CompileSuccessV2,
+    ErrorV2,
+    RequestV2,
+    V2ErrorType,
+)
+from .descriptors import (
+    DESCRIPTORS,
+    MICROSOFT_DECISIONS_PATH,
+    is_cloudflare_clef_scope,
+    is_gemini_decisions_scope,
+    is_microsoft_decisions_scope,
+)
+from .envelope_reader import count_v2, json_v2
+from .errors import Issue
+from .freeze import deep_freeze
+from .jsonfmt import stringify
+from .question import Question
+from .request_validation import request_issue_v2
+from .vocabulary import CapabilityProfileVersion, RequestAdapterRevision
+
+
+def _safe_url(v: Any) -> bool:
+    if not isinstance(v, str) or re.search(r"[\s\\]", v):
+        return False
+    try:
+        u = urlsplit(v)
+        return (
+            u.scheme == "https"
+            and bool(u.hostname)
+            and u.port != 0
+            and u.username is None
+            and u.password is None
+            and not u.query
+            and not u.fragment
+        )
+    except ValueError:
+        return False
+
+
+def _headers(v: Any) -> dict[str, str] | None:
+    if not isinstance(v, dict) or not json_v2(v):
+        return None
+    out: dict[str, str] = {}
+    for key, value in v.items():
+        k = key.lower()
+        if (
+            not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", k)
+            or re.search(
+                r"authorization|cookie|token|secret|credential|api[-_]?key|content-type|host|content-length", k
+            )
+            or k in out
+            or not isinstance(value, str)
+            or not re.fullmatch(r"[\x20-\x7e]*", value)
+        ):
+            return None
+        out[k] = value
+    return out
+
+
+def _profile_ok(v: Any) -> bool:
+    if not isinstance(v, dict) or not json_v2(v):
+        return False
+    keys = {json_name(f.name) for f in fields(CapabilityProfile)}
+
+    def get(name: str) -> Any:
+        return v.get(json_name(name))
+
+    kinds = get("question_kinds")
+    sources = v.get("sources")
+    return (
+        set(v) == keys
+        and all(isinstance(v.get(k), str) and v[k] for k in ("id", "revision", "provider", "model"))
+        and v.get("profile") == CapabilityProfileVersion.POC_1.value
+        and get("adapter_revision") == RequestAdapterRevision.REQUEST_1.value
+        and v.get("family") in ("systemone", "decisions")
+        and _safe_url(v.get("endpoint"))
+        and (get("api_version") is None or (isinstance(get("api_version"), str) and bool(get("api_version"))))
+        and _headers(get("feature_headers")) is not None
+        and v.get("support") in ("supported", "unsupported", "unknown")
+        and isinstance(kinds, list)
+        and all(q in ("binary", "choice", "ordinal") for q in kinds)
+        and len(set(kinds)) == len(kinds)
+        and all(
+            get(k) is None or (count_v2(get(k)) and get(k) > 0)
+            for k in ("max_questions", "max_choice_options", "max_ordinal_levels")
+        )
+        and isinstance(sources, list)
+        and len(sources) > 0
+        and all(_safe_url(s) for s in sources)
+    )
+
+
+def _state_size(state: Any) -> tuple[int, int, int]:
+    depth = values = 0
+
+    def visit(v: Any, parent: int) -> None:
+        nonlocal depth, values
+        values += 1
+        if isinstance(v, list):
+            depth = max(depth, parent + 1)
+            for x in v:
+                visit(x, parent + 1)
+        elif isinstance(v, dict):
+            depth = max(depth, parent + 1)
+            for x in v.values():
+                values += 1  # conservative key-string count as well as every JSON value
+                visit(x, parent + 1)
+
+    visit(state, 0)
+    return depth, values, len(stringify(state).encode("utf-8"))
+
+
+_FOUNDRY_IMAGE_REFERENCE = re.compile(r"(?:^|[^A-Za-z0-9_])image:\S|\[[A-Za-z0-9_.-]+\]")
+
+
+def _has_foundry_image_reference(value: Any) -> bool:
+    # Foundry examples use both image:name and bracketed keys such as [photo].
+    if isinstance(value, str):
+        return _FOUNDRY_IMAGE_REFERENCE.search(value) is not None
+    if isinstance(value, (list, tuple)):
+        return any(_has_foundry_image_reference(item) for item in value)
+    return isinstance(value, Mapping) and any(_has_foundry_image_reference(item) for item in value.values())
+
+
+def _has_foundry_question_image_reference(question: Question) -> bool:
+    if _has_foundry_image_reference(question.instructions):
+        return True
+    if question.kind == "binary":
+        criteria = question.criteria
+        return criteria is not None and (
+            _has_foundry_image_reference(criteria.yes) or _has_foundry_image_reference(criteria.no)
+        )
+    options = question.options if question.kind == "choice" else question.levels
+    return any(_has_foundry_image_reference(option.description) for option in options)
+
+
+def compile_request_v2(
+    definition: DefinitionV2,
+    tier_id: str,
+    input: Any,
+    *,
+    capability: CapabilityProfile | None,
+    endpoint: str | None = None,
+    api_version: str | None = None,
+    feature_headers: Mapping[str, str] | None = None,
+    acceptance: Literal["strict", "partial"] = "strict",
+    capture_raw: bool = False,
+) -> CompileResultV2:
+    def fail(type: V2ErrorType, message: str, path: str = "capability") -> CompileFailureV2:
+        return CompileFailureV2(False, None, ErrorV2(type, message, issues=(Issue(path, message),)))
+
+    try:
+        d = define_decision_v2(
+            contract=definition.contract,
+            tiers=definition.tiers,
+            input=definition.input,
+            questions=definition.questions,
+            prepare=definition.prepare,
+        )
+    except Exception:
+        return fail("invalid_definition", "invalid ordered definition", "definition")
+    t = next((t for t in d.tiers if t.id == tier_id), None)
+    if t is None:
+        return fail("invalid_definition", "selected tier is not in the definition", "tier")
+    qpath = f"questions.{d.questions[0].id}"
+    try:
+        raw = to_json(capability)
+        if not _profile_ok(raw):
+            return fail("invalid_definition", "missing or invalid scoped capability profile", qpath)
+        p = from_json(CapabilityProfile, raw)
+        actual_headers = _headers(to_json(feature_headers if feature_headers is not None else {}))
+        expected_headers = _headers(to_json(p.feature_headers))
+    except Exception:
+        return fail("invalid_definition", "missing or invalid scoped capability profile", qpath)
+    desc = DESCRIPTORS.get(t.provider)
+    row = None if desc is None else desc.models.get(f"{t.model}@{t.version}", desc.models.get(t.model))
+    model = t.model if row is None else row.wire
+    target = endpoint if endpoint is not None else None if desc is None else desc.url.replace("{model}", model)
+    if (
+        not _safe_url(target)
+        or "{" in str(target)
+        or actual_headers is None
+        or p.provider != t.provider
+        or p.family != t.camp
+        or (desc is not None and desc.camp != t.camp)
+        or p.model != model
+        or p.endpoint != target
+        or p.api_version != api_version
+        or actual_headers != expected_headers
+    ):
+        return fail("invalid_definition", "capability scope does not match target/model/version/feature headers", qpath)
+    if p.support != "supported":
+        return fail("invalid_definition", "scoped capability is unsupported or unknown", qpath)
+    if p.max_questions is None or len(d.questions) > p.max_questions:
+        return fail("invalid_definition", "question count exceeds known scoped capability", qpath)
+    gemini = is_gemini_decisions_scope(t.provider, model, str(target), p.api_version)
+    cloudflare = is_cloudflare_clef_scope(t.provider, model, str(target), p.api_version)
+    microsoft = is_microsoft_decisions_scope(t.provider, str(target), p.api_version)
+    if cloudflare and len(d.questions) > 64:
+        return fail("invalid_definition", "Cloudflare Clef Flash accepts at most 64 questions", qpath)
+    for q in d.questions:
+        kind = "noul" if q.kind == "binary" else "score" if q.kind == "ordinal" else "choice"
+        path = f"questions.{q.id}"
+        if microsoft and _has_foundry_question_image_reference(q):
+            return fail("invalid_definition", "Microsoft Foundry text scope cannot reference image assets", path)
+        if cloudflare and (re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", q.id) is None or not q.instructions):
+            return fail(
+                "invalid_definition",
+                "Cloudflare Clef Flash requires a valid question ID and nonempty instructions",
+                path,
+            )
+        if gemini:
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", q.id) is None:
+                return fail(
+                    "invalid_definition",
+                    "Gemini Decisions question ID must contain 1 to 64 ASCII letters, digits, underscores or hyphens",
+                    path,
+                )
+            if q.kind == "choice" and any(
+                len(o.id) > 128
+                or o.id.startswith(" ")
+                or o.id.endswith(" ")
+                or any(c != " " and (c.isspace() or unicodedata.category(c) == "Cc") for c in o.id)
+                for o in q.options
+            ):
+                return fail("invalid_definition", "invalid Gemini Decisions choice option ID", path)
+            if q.kind == "ordinal" and any(not o.description for o in q.levels):
+                return fail("invalid_definition", "Gemini Decisions levels require nonempty descriptions", path)
+        if q.kind not in p.question_kinds or kind not in t.question_types:
+            return fail("invalid_definition", "question kind unsupported in selected scope", path)
+        if q.kind != "binary":
+            bound = p.max_choice_options if q.kind == "choice" else p.max_ordinal_levels
+            options = q.options if q.kind == "choice" else q.levels
+            if bound is None or len(options) > bound:
+                return fail("invalid_definition", "option count exceeds known scoped capability", path)
+    try:
+        parsed = d.input.parse(input)
+        if not parsed.ok:
+            return fail("invalid_input", "input schema rejected the value", "input")
+        state = parsed.value if d.prepare is None else d.prepare(parsed.value)
+        if not isinstance(state, Mapping):
+            return fail("invalid_input", "prepared state must be a JSON object", "state")
+        candidate = to_json(RequestV2(t.camp, model, state, d.questions, acceptance, capture_raw))
+    except Exception:
+        return fail("invalid_input", "input schema or preparation failed", "input")
+    issue = request_issue_v2(candidate)
+    if issue is not None:
+        return fail(issue.type, issue.message, "request")
+    request = from_json(RequestV2, candidate)
+    if microsoft and _has_foundry_image_reference(request.state):
+        return fail("invalid_input", "Microsoft Foundry text scope cannot reference image assets", "state")
+    if request.family == "decisions":
+        depth, values, nbytes = _state_size(candidate["state"])
+        if depth > 32 or values > 10_000 or nbytes > 262_144:
+            return fail("invalid_input", "input_json exceeds depth/value/compact UTF-8 byte bounds", "state")
+        for q in candidate["questions"]:
+            opts = q.get("options", q.get("levels", []))
+            if (
+                len(q["instructions"]) > 1_048_576
+                or len(q["id"]) > 1_048_576
+                or any(len(o["id"]) > 1_048_576 or len(o["description"]) > 1_048_576 for o in opts)
+            ):
+                return fail("invalid_definition", "question text exceeds scoped endpoint bounds", "questions")
+    qs = candidate["questions"]
+    if request.family == "systemone":
+        body_questions = {}
+        for q in qs:
+            item = {
+                "type": "noul" if q["kind"] == "binary" else "score" if q["kind"] == "ordinal" else "choice",
+                "instructions": q["instructions"],
+            }
+            if q["kind"] == "binary":
+                if q["criteria"] is not None:
+                    item["criteria"] = {"true": q["criteria"]["yes"], "false": q["criteria"]["no"]}
+            elif q["kind"] == "choice":
+                item["criteria"] = {o["id"]: o["description"] for o in q["options"]}
+            else:
+                item["criteria"] = [o["description"] for o in q["levels"]]
+            body_questions[q["id"]] = item
+        body = (
+            {"model": model, "input": canonicalize(candidate["state"]), "questions": body_questions}
+            if gemini
+            else {"model": model, "state": candidate["state"], "questions": body_questions}
+        )
+        if microsoft:
+            path = MICROSOFT_DECISIONS_PATH
+        elif cloudflare:
+            path = urlsplit(str(target)).path
+        else:
+            path = "/v1beta/decisions" if gemini else "/v1/systemone"
+    else:
+        body_questions_array = []
+        for q in qs:
+            item = {
+                "name": q["id"],
+                "type": "predicate" if q["kind"] == "binary" else "score" if q["kind"] == "ordinal" else "choice",
+                "instructions": q["instructions"],
+            }
+            if q["kind"] == "choice":
+                item["choices"] = [{"value": o["id"], "description": o["description"]} for o in q["options"]]
+            elif q["kind"] == "ordinal":
+                item["levels"] = [{"label": o["id"], "description": o["description"]} for o in q["levels"]]
+            body_questions_array.append(item)
+        body = {
+            "model": model,
+            "input": [
+                {"type": "message", "role": "user", "content": [{"type": "input_json", "data": candidate["state"]}]}
+            ],
+            "questions": body_questions_array,
+        }
+        path = "/v1/decisions"
+    wire = CompiledWireV2(t.id, t.camp, path, deep_freeze(body), str(target), deep_freeze(actual_headers))
+    return CompileSuccessV2(
+        True,
+        CompiledRequestV2(request, wire, CapabilityRefV2(p.id, p.revision, sha256(canonicalize(raw))), p.api_version),
+        None,
+    )

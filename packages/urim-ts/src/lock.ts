@@ -1,3 +1,5 @@
+import { DESCRIPTORS } from "./descriptors.ts";
+import { canonicalize, sha256 } from "./canonical.ts";
 // C: lockfile read/write (design §6). Readers validate and ignore unknown keys; the writer is strict.
 import { UrimError, type Issue } from "./errors.ts";
 import { deepFreeze } from "./freeze.ts";
@@ -47,4 +49,22 @@ export const serializeLock = (lock: Lock): string => {
   const r = parseLock(lock);
   if (!r.ok) throw new UrimError("lock_violation", `refusing to write invalid lock: ${r.issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`, { issues: r.issues });
   return prettyCanonical(r.lock);
+};
+
+/** Public descriptor content identity, with the same explicit defaults in both ports. */
+export const descriptorContentHash = (d: import("./descriptors.ts").Descriptor): string => sha256(canonicalize({ ...d, confidenceUnavailableSentinel: d.confidenceUnavailableSentinel ?? false }));
+export const descriptorHashFor = (tier: import("./types.ts").Tier): string | null => {
+  const d = Object.hasOwn(DESCRIPTORS,tier.provider) ? DESCRIPTORS[tier.provider] : undefined;
+  return d === undefined ? null : descriptorContentHash(d);
+};
+/** Null/absent V1 pins remain legacy-unbound, never silently upgraded. */
+export const descriptorPinIssues = (def: Pick<import("./types.ts").Definition, "tiers">, lock: Lock): string[] => {
+  const seen = new Set<string>(), issues: string[] = [];
+  for (const pin of lock.tiers ?? []) {
+    if (seen.has(pin.id)) issues.push(`duplicate descriptor pin: ${pin.id}`);
+    seen.add(pin.id);
+    const tier = def.tiers.find(t => t.id === pin.id);
+    if (pin.descriptorHash !== null && (!tier || descriptorHashFor(tier) !== pin.descriptorHash)) issues.push(`descriptor pin changed: ${pin.id}`);
+  }
+  return issues;
 };

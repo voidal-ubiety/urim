@@ -1,0 +1,9 @@
+{
+  "oracle": "hand_authored_client_stage_error_expectations",
+  "cases": {
+    "unsafe_state_integer": {
+      "type": "invalid_input",
+      "rationale": "The client validates/prepares consumer input before request compilation. Its accepted input boundary returns invalid_input (packages/V2.md, input preparation), whereas the original request-level corpus names invalid_definition. Keep both stage expectations; do not change the historical compiler oracle."
+    }
+  }
+}

@@ -174,6 +174,8 @@ class Plan:
 
 @dataclass(frozen=True)
 class Budget:
+    """Legacy per-attempt estimated cap; not a total bill guarantee."""
+
     max_cost: float
     currency: str
 
@@ -214,6 +216,7 @@ class PriceEntry:
     per_call: float | _Absent = ABSENT
     per_m_input_tokens: float | _Absent | None = ABSENT
     per_m_output_tokens: float | _Absent | None = ABSENT
+    source: str | _Absent | None = ABSENT
 
 
 @dataclass(frozen=True)

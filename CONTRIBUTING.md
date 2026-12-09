@@ -5,7 +5,7 @@ needs.
 
 ## What ships
 
-One package name, `urim`, on npm (TypeScript, `packages/urim-ts`) and on PyPI (Python, `packages/urim-py`).
+The TypeScript SDK ships as `@voidal-ubiety/urim` on npm and the Python SDK ships as `urim` on PyPI.
 Both ports implement the same behavior.
 
 ## Setup
@@ -63,6 +63,7 @@ the tests for `scripts/dev`. CI (`.github/workflows/ci.yml`) runs the same scrip
 - [ ] New JSON keys are camelCase.
 - [ ] No secrets, `.env` files or live provider calls.
 - [ ] The CHANGELOG is updated for user-visible changes.
+- [ ] If install steps, public APIs, or example output changed, the README and affected language quickstarts reflect them. Mark source-only features until a package version ships them.
 
 ## License
 

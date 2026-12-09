@@ -30,7 +30,7 @@ def test_definition_confidence_names_the_formula_per_question_type():
 
 
 def test_answers_carry_confidence_formula():
-    r = decode_reply(TRIAGE, JEV, _reply(_s1(0.6, {"data": 0.8, "billing": 0.2})))
+    r = decode_reply(TRIAGE, JEV, _reply(_s1(0.6, {"data": 0.8, "billing": 0.2, "platform": 0, "identity": 0})))
     assert r.ok
     assert r.answers["page"].confidence == 0.9
     assert r.answers["page"].confidence_formula == "systemone_normalized"
@@ -43,14 +43,14 @@ def test_answers_carry_confidence_formula():
     assert not o.ok or o.answers["page"].confidence_formula == "systemone_normalized"
 
 
-def test_null_confidence_has_null_formula():
+def test_invalid_native_confidence_is_nonconformant():
     r = decode_reply(TRIAGE, JEV, _reply(_s1(7, {"data": 1})))
-    assert r.ok and r.answers["team"].confidence is None and r.answers["team"].confidence_formula is None
+    assert not r.ok and r.error.type == "nonconformant_response"
 
 
 def test_no_shipped_descriptor_sets_the_sentinel_and_a_real_zero_stays_zero():
     assert all(not d.confidence_unavailable_sentinel for d in DESCRIPTORS.values())
-    r = decode_reply(TRIAGE, JEV, _reply(_s1(0, {})))
+    r = decode_reply(TRIAGE, JEV, _reply(_s1(0, {"data": 1, "billing": 0, "platform": 0, "identity": 0})))
     assert r.ok and r.answers["team"].confidence == 0 and r.answers["team"].confidence_source == "native"
 
 
@@ -61,7 +61,9 @@ def test_sentinel_flag_reads_zero_with_empty_probabilities_as_null():
     assert (t.confidence, t.confidence_source, t.confidence_formula) == (None, None, None)
     assert t.native["confidence"] == 0
     assert s.answers["page"].confidence == 0.9
-    kept = systemone.decode(TRIAGE, JEV, _s1(0, {"data": 1}), unavailable_sentinel=True)
+    kept = systemone.decode(
+        TRIAGE, JEV, _s1(0, {"data": 1, "billing": 0, "platform": 0, "identity": 0}), unavailable_sentinel=True
+    )
     assert kept.ok and kept.answers["team"].confidence == 0
     assert vendor_confidence({"confidence": 0, "probabilities": []}, True) is None
     assert vendor_confidence({"confidence": 0}, True) == 0

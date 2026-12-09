@@ -1,0 +1,32 @@
+{
+  "profileVersion": 1,
+  "profile": "urim/poc-1",
+  "targetEnvelope": "urim/2",
+  "status": "specification",
+  "probabilityTolerance": 1e-06,
+  "expectationTolerance": 1e-05,
+  "binaryConfidenceDecimals": 12,
+  "questionKinds": [
+    "binary",
+    "choice",
+    "ordinal"
+  ],
+  "optionIdType": "string",
+  "ordinalLevels": {
+    "min": 2,
+    "max": 10
+  },
+  "acceptanceModes": [
+    "strict",
+    "partial"
+  ],
+  "sources": [
+    "systemone_api",
+    "systemone_score",
+    "systemone_confidence",
+    "decisions_api",
+    "urim_policy"
+  ],
+  "maxQuestions": 400,
+  "maxChoiceOptions": 255
+}

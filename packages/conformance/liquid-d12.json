@@ -1,0 +1,319 @@
+{
+  "endpoint": "https://api.liquid.ai/decisions/v1/systemone",
+  "selector": "d1.2",
+  "preparedTriageSha256": "e6b227f5a7907fb86f8365f06ee2e021684e6c8b78490dd39065d4e263dfa70f",
+  "preparedTriageRequest": {
+    "model": "d1.2",
+    "state": {
+      "text": "I was charged twice."
+    },
+    "questions": {
+      "team": {
+        "type": "choice",
+        "instructions": "Which team should handle this ticket?",
+        "criteria": {
+          "billing": "Payments, invoices, and duplicate charges",
+          "technical": "Product faults and connectivity",
+          "fraud": "Suspicious or unauthorized activity"
+        }
+      }
+    }
+  },
+  "syntheticTriageReply": {
+    "model": "d1.2",
+    "answers": {
+      "team": {
+        "type": "choice",
+        "choice": "billing",
+        "confidence": 0.65,
+        "probabilities": {
+          "fraud": 0.05,
+          "billing": 0.8,
+          "technical": 0.15
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 8,
+      "output_tokens": 0
+    }
+  },
+  "source": "https://docs.liquid.ai/lfm/models/d1.md",
+  "cases": [
+    {
+      "id": "documented-binary",
+      "question": {
+        "id": "is_complaint",
+        "kind": "binary",
+        "instructions": "Is this a complaint?",
+        "criteria": null
+      },
+      "reply": {
+        "model": "d1.2",
+        "answers": {
+          "is_complaint": {
+            "type": "noul",
+            "noul": 0.989
+          }
+        },
+        "usage": {
+          "input_tokens": 54,
+          "output_tokens": 0
+        }
+      },
+      "selected": "yes",
+      "nativeValue": 0.989,
+      "documentedSource": "https://docs.liquid.ai/lfm/models/d1#your-first-call"
+    },
+    {
+      "id": "documented-choice-fragment",
+      "question": {
+        "id": "intent",
+        "kind": "choice",
+        "instructions": "Select the best option.",
+        "options": [
+          {
+            "id": "billing",
+            "description": "Option billing"
+          },
+          {
+            "id": "technical",
+            "description": "Option technical"
+          },
+          {
+            "id": "shipping",
+            "description": "Option shipping"
+          },
+          {
+            "id": "returns",
+            "description": "Option returns"
+          },
+          {
+            "id": "account",
+            "description": "Option account"
+          }
+        ]
+      },
+      "reply": {
+        "model": "d1.2",
+        "answers": {
+          "intent": {
+            "type": "choice",
+            "choice": "billing",
+            "probabilities": {
+              "billing": 0.97,
+              "account": 0.022,
+              "returns": 0.0033,
+              "technical": 0.0026,
+              "shipping": 0.0021
+            },
+            "confidence": 0.962
+          }
+        },
+        "usage": {
+          "input_tokens": 8,
+          "output_tokens": 0
+        }
+      },
+      "selected": "billing",
+      "nativeValue": "billing",
+      "documentedSource": "https://docs.liquid.ai/lfm/models/d1#choice"
+    },
+    {
+      "id": "synthetic-score",
+      "question": {
+        "id": "urgency",
+        "kind": "ordinal",
+        "instructions": "Rate urgency.",
+        "levels": [
+          {
+            "id": "low",
+            "description": "Option low"
+          },
+          {
+            "id": "medium",
+            "description": "Option medium"
+          },
+          {
+            "id": "high",
+            "description": "Option high"
+          },
+          {
+            "id": "critical",
+            "description": "Option critical"
+          }
+        ]
+      },
+      "reply": {
+        "model": "d1.2",
+        "answers": {
+          "urgency": {
+            "type": "score",
+            "score": 2,
+            "confidence": 0.6,
+            "probabilities": {
+              "0": 0.1,
+              "1": 0.2,
+              "2": 0.3,
+              "3": 0.4
+            },
+            "legend": {
+              "0": "Option low",
+              "1": "Option medium",
+              "2": "Option high",
+              "3": "Option critical"
+            }
+          }
+        },
+        "usage": {
+          "input_tokens": 8,
+          "output_tokens": 0
+        }
+      },
+      "selected": "critical",
+      "nativeValue": 2
+    },
+    {
+      "id": "documented-score-rounding",
+      "question": {
+        "id": "urgency",
+        "kind": "ordinal",
+        "instructions": "Rate urgency.",
+        "levels": [
+          {
+            "id": "low",
+            "description": "Option low"
+          },
+          {
+            "id": "medium",
+            "description": "Option medium"
+          },
+          {
+            "id": "high",
+            "description": "Option high"
+          },
+          {
+            "id": "critical",
+            "description": "Option critical"
+          }
+        ]
+      },
+      "reply": {
+        "model": "d1.2",
+        "answers": {
+          "urgency": {
+            "type": "score",
+            "score": 2.994,
+            "confidence": 0.994,
+            "probabilities": {
+              "0": 0.0007,
+              "1": 0.0006,
+              "2": 0.0023,
+              "3": 0.9963
+            },
+            "legend": {
+              "0": "Option low",
+              "1": "Option medium",
+              "2": "Option high",
+              "3": "Option critical"
+            }
+          }
+        },
+        "usage": {
+          "input_tokens": 8,
+          "output_tokens": 0
+        }
+      },
+      "selected": null,
+      "nativeValue": null,
+      "documentedSource": "https://docs.liquid.ai/lfm/models/d1#score"
+    },
+    {
+      "id": "documented-mixed-choice-rounding",
+      "question": {
+        "id": "team",
+        "kind": "choice",
+        "instructions": "Select the best option.",
+        "options": [
+          {
+            "id": "billing",
+            "description": "Option billing"
+          },
+          {
+            "id": "engineering",
+            "description": "Option engineering"
+          },
+          {
+            "id": "frontend",
+            "description": "Option frontend"
+          },
+          {
+            "id": "account",
+            "description": "Option account"
+          }
+        ]
+      },
+      "reply": {
+        "model": "d1.2",
+        "answers": {
+          "team": {
+            "type": "choice",
+            "choice": "engineering",
+            "probabilities": {
+              "engineering": 0.75,
+              "frontend": 0.22,
+              "billing": 0.03,
+              "account": 0.005
+            },
+            "confidence": 0.66
+          }
+        },
+        "usage": {
+          "input_tokens": 8,
+          "output_tokens": 0
+        }
+      },
+      "selected": null,
+      "nativeValue": null,
+      "documentedSource": "https://docs.liquid.ai/lfm/models/d1#combining-question-types"
+    }
+  ],
+  "triageRoutes": [
+    {
+      "rate": 499,
+      "status": 200,
+      "expected": [
+        "jev"
+      ]
+    },
+    {
+      "rate": 500,
+      "status": 200,
+      "expected": [
+        "liquid"
+      ]
+    },
+    {
+      "rate": 612,
+      "status": 200,
+      "expected": [
+        "liquid"
+      ]
+    },
+    {
+      "rate": 612,
+      "status": 503,
+      "expected": [
+        "liquid",
+        "openai"
+      ]
+    },
+    {
+      "rate": 612,
+      "status": 401,
+      "expected": [
+        "liquid"
+      ]
+    }
+  ]
+}

@@ -6,12 +6,88 @@ A cross-port test checks this table against the TS one field by field.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from typing import Literal
 
 from .errors import ErrorType
 from .types import Camp, Tier
+
+
+class Provider(StrEnum):
+    """Built-in identities. Support comes from a scoped capability profile."""
+
+    TYPESAFE = "typesafe"
+    OPENAI = "openai"
+    LIQUID_AI = "liquid"
+    GOOGLE = "google"
+    AWS = "aws"
+    CLOUDFLARE = "cloudflare"
+    PERPLEXITY = "perplexity"
+    MICROSOFT = "microsoft"
+
+
+ORDERED_HTTP_PROVIDERS = (
+    Provider.TYPESAFE.value,
+    Provider.OPENAI.value,
+    Provider.LIQUID_AI.value,
+    Provider.PERPLEXITY.value,
+)
+
+GEMINI_DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions"
+GEMINI_DECISIONS_MODEL = "gemini-decision-1"
+GEMINI_DECISIONS_API_VERSION = "v1beta"
+
+
+def is_gemini_decisions_scope(provider: str, model: str, url: str, version: str | None) -> bool:
+    return (
+        provider == Provider.GOOGLE
+        and model == GEMINI_DECISIONS_MODEL
+        and url == GEMINI_DECISIONS_ENDPOINT
+        and version == GEMINI_DECISIONS_API_VERSION
+    )
+
+
+CLOUDFLARE_CLEF_FLASH_MODEL = "clef-flash"
+_CLOUDFLARE_ACCOUNT_PREFIX = "https://api.cloudflare.com/client/v4/accounts/"
+
+
+def cloudflare_clef_endpoint(account_id: str) -> str | None:
+    if not isinstance(account_id, str) or re.fullmatch(r"[a-f0-9]{32}", account_id) is None:
+        return None
+    return f"{_CLOUDFLARE_ACCOUNT_PREFIX}{account_id}/ai/run/@cf/cloudflare/{CLOUDFLARE_CLEF_FLASH_MODEL}"
+
+
+def is_cloudflare_clef_scope(provider: str, model: str, url: str, version: str | None) -> bool:
+    start = len(_CLOUDFLARE_ACCOUNT_PREFIX)
+    return (
+        provider == Provider.CLOUDFLARE
+        and model == CLOUDFLARE_CLEF_FLASH_MODEL
+        and version == "v4"
+        and cloudflare_clef_endpoint(url[start : start + 32]) == url
+    )
+
+
+MICROSOFT_DECISIONS_PATH = "/providers/microsoft/v1/systemone"
+MICROSOFT_DECISIONS_MODEL = "microsoft-decision-1.1"
+_FOUNDRY_RESOURCE = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com/?")
+
+
+def microsoft_decisions_endpoint(resource: str) -> str | None:
+    if not isinstance(resource, str) or _FOUNDRY_RESOURCE.fullmatch(resource) is None:
+        return None
+    return resource.removesuffix("/") + MICROSOFT_DECISIONS_PATH
+
+
+def is_microsoft_decisions_scope(provider: str, url: str, version: str | None) -> bool:
+    return (
+        provider == Provider.MICROSOFT
+        and version == "v1"
+        and url.endswith(MICROSOFT_DECISIONS_PATH)
+        and microsoft_decisions_endpoint(url.removesuffix(MICROSOFT_DECISIONS_PATH)) == url
+    )
 
 
 @dataclass(frozen=True)
@@ -80,6 +156,17 @@ _QUOTA: dict[str, ErrorType] = {
 }
 
 DESCRIPTORS: Mapping[str, Descriptor] = {
+    "google": Descriptor(
+        "google",
+        "systemone",
+        GEMINI_DECISIONS_ENDPOINT,
+        (AuthSpec("x-goog-api-key", None, "GOOGLE_API_KEY"),),
+        ErrorMap({**_GENERIC_STATUS, 413: "limit_exceeded"}),
+        sources=(
+            "https://aistudio.google.com/api-reference/decisions/create-decision",
+            "https://aistudio.google.com/docs/api-key",
+        ),
+    ),
     "typesafe": Descriptor(
         "typesafe",
         "systemone",
@@ -148,11 +235,29 @@ DESCRIPTORS: Mapping[str, Descriptor] = {
         (_bearer("PERPLEXITY_API_KEY"),),
         GENERIC_ERRORS,  # P1: branch on status, not code
         models={
-            "pplx-decider-latest": _m("pplx-decider-latest", "pplx-decider-v1.2"),
-            "pplx-decider-flash-latest": _m("pplx-decider-flash-latest", "pplx-decider-flash-v1.2"),
+            # Perplexity documents alias echoes. Keep v1.2 replies covered by the legacy alias checks.
+            "pplx-decider-latest": _m(
+                "pplx-decider-latest", "pplx-decider-latest", "pplx-decider-v1.3", "pplx-decider-v1.2"
+            ),
+            "pplx-decider-flash-latest": _m(
+                "pplx-decider-flash-latest",
+                "pplx-decider-flash-latest",
+                "pplx-decider-flash-v1.3",
+                "pplx-decider-flash-v1.2",
+            ),
         },
         request_id_header="x-request-id",
         sources=("https://docs.perplexity.ai/api-reference/decisions-post",),
+    ),
+    "aws": Descriptor(
+        "aws",
+        "systemone",
+        "https://runtime.sagemaker.{region}.amazonaws.com/endpoints/{endpoint}/invocations",
+        (),
+        GENERIC_ERRORS,
+        model_naming="deployment",
+        request_id_header="x-amzn-requestid",
+        sources=("https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html",),
     ),
     "fastino": Descriptor(
         "fastino",

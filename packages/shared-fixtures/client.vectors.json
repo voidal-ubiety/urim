@@ -982,7 +982,7 @@
         "at": "2026-10-28T21:00:00.000Z",
         "error": {
           "type": "nonconformant_response",
-          "message": "response has no answers map",
+          "message": "response has no native answers",
           "tier": "fake-systemone/jev@1.14.0"
         }
       }
@@ -2367,9 +2367,9 @@
                 "score": 1.6,
                 "confidence": 0.55,
                 "legend": {
-                  "0": "low",
-                  "1": "mid",
-                  "2": "high"
+                  "0": "l",
+                  "1": "m",
+                  "2": "h"
                 },
                 "probabilities": {
                   "0": 0.1,

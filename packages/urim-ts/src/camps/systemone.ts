@@ -4,6 +4,8 @@ import type { Definition, Question, Tier } from "../types.ts";
 import { argmax, binaryConfidence, binaryLabel, isRecord, nonconformant, num, scoreLabels, toAnswers,
   type Decoded, type DecodeOptions, type RawAnswer, vendorConfidence } from "./shared.ts";
 
+import { validateNativeAnswers } from "./validation.ts";
+
 export const PATH = "/v1/systemone";
 
 const criteria = (q: Question): unknown => {
@@ -42,12 +44,12 @@ const decodeOne = (name: string, q: Question, a: unknown, sentinel: boolean): Ra
 };
 
 export const decode = (def: Definition, tier: Tier, body: unknown, opts: DecodeOptions = {}): Decoded => {
-  if (!isRecord(body) || !isRecord(body["answers"])) return nonconformant(tier, "response has no answers map");
-  const answers = body["answers"];
+  const validated = validateNativeAnswers(def, body, "systemone", opts.unavailableSentinel === true);
+  if (!validated.ok) return nonconformant(tier, validated.message);
   const raws = new Map<string, RawAnswer>();
   for (const [name, q] of Object.entries(def.questions)) {
-    const raw = decodeOne(name, q, answers[name], opts.unavailableSentinel === true);
+    const raw = decodeOne(name, q, validated.answers.get(name), opts.unavailableSentinel === true);
     if (raw !== undefined) raws.set(name, raw);
   }
-  return toAnswers(def, tier, raws, body);
+  return toAnswers(def, tier, raws, body as Record<string, unknown>);
 };
