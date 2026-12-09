@@ -11,7 +11,7 @@ SUBCOMMANDS = ["setup", "test", "check", "build", "pack-check", "clean", "help"]
 
 
 def run(*args: str, dry: bool = True, **env: str) -> subprocess.CompletedProcess[str]:
-    full_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONS", "TOOLS")}
+    full_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONS", "TOOLS", "DEV_DRY_RUN")}
     full_env.update(env)
     if dry:
         full_env["DEV_DRY_RUN"] = "1"
@@ -88,4 +88,57 @@ def test_clean_rejects_bad_flag() -> None:
 def test_pack_check_dry_run() -> None:
     r = run("pack-check")
     assert r.returncode == 0
-    assert "npm pack" in r.stdout and "wheel" in r.stdout
+    assert "npm pack --json" in r.stdout and "wheel" in r.stdout
+    assert "<npm-reported-filename>" in r.stdout
+
+
+@pytest.mark.parametrize("pack_status", [0, 23])
+def test_pack_check_selects_reported_scoped_archive_and_preserves_failures(tmp_path: Path, pack_status: int) -> None:
+    npm = tmp_path / "npm"
+    npm.write_text(
+        """#!/usr/bin/env bash
+set -eu
+case "$1" in
+  pack)
+    if [ "$PACK_STATUS" != 0 ]; then exit "$PACK_STATUS"; fi
+    json=0
+    while [ "$1" != "--pack-destination" ]; do
+      if [ "$1" = "--json" ]; then json=1; fi
+      shift
+    done
+    printf '%s\n' "$2" > "$PACK_TRACE"
+    touch "$2/voidal-ubiety-urim-0.0.57-alpha.12.tgz" "$2/urim-stale.tgz" "$2/voidal-ubiety-urim-stale.tgz"
+    if [ "$json" = 1 ]; then
+      printf '%s\n' '[{"filename":"voidal-ubiety-urim-0.0.57-alpha.12.tgz"}]'
+    else
+      printf '%s\n' 'voidal-ubiety-urim-0.0.57-alpha.12.tgz'
+    fi
+    ;;
+  init) ;;
+  install)
+    printf '%s\n' "${@: -1}" > "$INSTALL_TRACE"
+    exit 37
+    ;;
+  *) exit 96 ;;
+esac
+"""
+    )
+    npm.chmod(0o755)
+    packed = tmp_path / "packed"
+    installed = tmp_path / "installed"
+    result = run(
+        "pack-check",
+        dry=False,
+        PATH=os.pathsep.join((str(tmp_path), os.environ["PATH"])),
+        PACK_TRACE=str(packed),
+        INSTALL_TRACE=str(installed),
+        PACK_STATUS=str(pack_status),
+    )
+    if pack_status:
+        assert result.returncode == pack_status
+        assert not installed.exists()
+        return
+    assert result.returncode == 37
+    pack_dir = Path(packed.read_text().strip())
+    assert Path(installed.read_text().strip()) == pack_dir / "voidal-ubiety-urim-0.0.57-alpha.12.tgz"
+    assert not pack_dir.exists()

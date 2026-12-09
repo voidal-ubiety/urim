@@ -7,6 +7,8 @@ import type { Definition, Question, QuestionType, Tier } from "../types.ts";
 import { argmax, binaryConfidence, binaryLabel, isRecord, nonconformant, num, toAnswers,
   type Decoded, type DecodeOptions, type RawAnswer, vendorConfidence } from "./shared.ts";
 
+import { validateNativeAnswers } from "./validation.ts";
+
 export const PATH = "/v1/decisions";
 
 const NATIVE_TYPE: Readonly<Record<QuestionType, string>> = { noul: "predicate", choice: "choice", score: "score" };
@@ -28,7 +30,7 @@ export const encode = (def: Definition, wireModel: string, input: unknown): unkn
   questions: Object.entries(def.questions).map(([name, q]) => encodeQuestion(name, q)),
 });
 
-const decodeOne = (name: string, a: Record<string, unknown>, sentinel: boolean): RawAnswer | undefined => {
+const decodeOne = (name: string, q: Question, a: Record<string, unknown>, sentinel: boolean): RawAnswer | undefined => {
   switch (a["type"]) {
     case "predicate": {
       const p = num(a["probability"]);
@@ -40,27 +42,26 @@ const decodeOne = (name: string, a: Record<string, unknown>, sentinel: boolean):
       return { name, label: a["choice"], confidence: vendorConfidence(a, sentinel), nativeValue: a["choice"], nativeConfidence: a["confidence"], confidenceSource: "native" };
     case "score": {
       const probs = Array.isArray(a["probabilities"]) ? a["probabilities"].filter(isRecord) : [];
-      const top = probs[argmax(probs.map((p) => num(p["probability"]) ?? -1))];
-      return { name, label: top?.["label"], confidence: vendorConfidence(a, sentinel), nativeValue: a["score"], nativeConfidence: a["confidence"], confidenceSource: "native" };
+      const labels = Object.keys(q.options);
+      const ps = labels.map(label => num(probs.find(p => p["label"] === label)?.["probability"]) ?? -1);
+      const label = ps.every(p => p < 0) ? undefined : labels[argmax(ps)];
+      return { name, label, confidence: vendorConfidence(a, sentinel), nativeValue: a["score"], nativeConfidence: a["confidence"], confidenceSource: "native" };
     }
     default: return undefined;
   }
 };
 
 export const decode = (def: Definition, tier: Tier, body: unknown, opts: DecodeOptions = {}): Decoded => {
-  if (!isRecord(body) || !Array.isArray(body["answers"])) return nonconformant(tier, "response has no answers array");
-  const list = body["answers"];
-  const names = Object.keys(def.questions);
+  const validated = validateNativeAnswers(def, body, "decisions", opts.unavailableSentinel === true);
+  if (!validated.ok) return nonconformant(tier, validated.message);
   const raws = new Map<string, RawAnswer>();
-  for (const [i, a] of list.entries()) {
-    if (!isRecord(a)) continue;
-    const name = typeof a["name"] === "string" ? a["name"] : names[i]; // null name: answers come in question order
-    if (name === undefined || !(name in def.questions)) continue;
+  for (const [name, q] of Object.entries(def.questions)) {
+    const a = validated.answers.get(name)!;
     if (a["type"] === "refusal") {
       return { ok: false, error: new UrimError("refused", `${tier.id} refused question "${name}"`, { tier: tier.id }) };
     }
-    const raw = decodeOne(name, a, opts.unavailableSentinel === true);
+    const raw = decodeOne(name, q, a, opts.unavailableSentinel === true);
     if (raw !== undefined) raws.set(name, raw);
   }
-  return toAnswers(def, tier, raws, body);
+  return toAnswers(def, tier, raws, body as Record<string, unknown>);
 };

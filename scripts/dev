@@ -75,21 +75,47 @@ cmd_build() {
 }
 
 cmd_pack_check() {
-  pack_tmp="$(mktemp -d)"; local tmp="$pack_tmp"
-  if [ "${DEV_DRY_RUN:-}" != 1 ]; then trap 'rc=$?; rm -rf "$pack_tmp"; exit $rc' EXIT; fi
+  local tmp archive manifest filename
+  if [ "${DEV_DRY_RUN:-}" = 1 ]; then
+    tmp="${TMPDIR:-/tmp}/urim-pack-check"
+  else
+    pack_tmp="$(mktemp -d)"
+    tmp="$pack_tmp"
+    trap 'rc=$?; rm -rf "$pack_tmp"; exit $rc' EXIT
+  fi
   step "npm pack (urim-ts)"
-  in_dir "$ts_dir" npm pack --silent --pack-destination "$tmp"
+  if [ "${DEV_DRY_RUN:-}" = 1 ]; then
+    in_dir "$ts_dir" npm pack --json --silent --pack-destination "$tmp"
+    archive="$tmp/<npm-reported-filename>"
+  else
+    printf '+ npm pack --json --silent --pack-destination %s\n' "$tmp"
+    manifest="$(cd "$ts_dir" && npm pack --json --silent --pack-destination "$tmp")"
+    filename="$(printf '%s' "$manifest" | node --input-type=commonjs -e '
+      const result = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      const filename = Array.isArray(result) && result.length === 1 ? result[0]?.filename : undefined;
+      if (typeof filename !== "string" || !filename.endsWith(".tgz") ||
+          filename !== require("node:path").basename(filename)) {
+        throw new Error("npm pack did not report one tarball filename");
+      }
+      process.stdout.write(filename);
+    ')"
+    archive="$tmp/$filename"
+    if [ ! -f "$archive" ]; then
+      printf 'npm pack did not create the reported tarball: %s\n' "$filename" >&2
+      return 1
+    fi
+  fi
   step "install the tarball in a throwaway folder"
   run mkdir -p "$tmp/ts"
   in_dir "$tmp/ts" npm init -y --silent
-  if [ "${DEV_DRY_RUN:-}" != 1 ]; then (cd "$tmp/ts" && npm install --silent --no-audit --no-fund "$tmp"/urim-*.tgz); fi
+  in_dir "$tmp/ts" npm install --silent --no-audit --no-fund "$archive"
   step "offline example (ts)"
   in_dir "$tmp/ts" node --input-type=module -e '
     import { canonicalize, sha256, CONFIDENCE_RULE } from "@voidal-ubiety/urim";
     const h = sha256(canonicalize({ b: 1, a: [2, 3] }));
     if (!h.startsWith("sha256:") || !CONFIDENCE_RULE) process.exit(1);
     console.log("ts ok", h);'
-  in_dir "$tmp/ts" npx --no-install urim --help
+  in_dir "$tmp/ts" "$tmp/ts/node_modules/.bin/urim" --help
   step "python wheel"
   py_build "$tmp/py-dist"
   step "install the wheel in a throwaway venv"

@@ -1,0 +1,300 @@
+{
+  "source": "https://aws.github.io/deep-learning-containers/strands-decider/deployment/sagemaker/",
+  "runtimeReference": "https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html",
+  "provenance": "Authored object state and synthetic ordered score, using the published container's named answers, model field and response usage shape. All invocations and AWS errors in this fixture are synthetic.",
+  "region": "us-east-2",
+  "endpointName": "urim-strands-fixture",
+  "endpoint": "https://runtime.sagemaker.us-east-2.amazonaws.com/endpoints/urim-strands-fixture/invocations",
+  "model": "strands-decider-2B-qwen3.5-v1-2610",
+  "state": {
+    "text": "Two invoice payments appeared today."
+  },
+  "questions": [
+    {
+      "id": "urgent",
+      "kind": "binary",
+      "instructions": "Does this require urgent attention?",
+      "criteria": null
+    },
+    {
+      "id": "team",
+      "kind": "choice",
+      "instructions": "Choose a support team.",
+      "options": [
+        {
+          "id": "10",
+          "description": "Billing"
+        },
+        {
+          "id": "2",
+          "description": "Technical"
+        },
+        {
+          "id": "1",
+          "description": "Sales"
+        }
+      ]
+    },
+    {
+      "id": "severity",
+      "kind": "ordinal",
+      "instructions": "Rate the impact.",
+      "levels": [
+        {
+          "id": "low",
+          "description": "Low"
+        },
+        {
+          "id": "mid",
+          "description": "Medium"
+        },
+        {
+          "id": "high",
+          "description": "High"
+        }
+      ]
+    }
+  ],
+  "wireQuestions": {
+    "urgent": {
+      "type": "noul",
+      "instructions": "Does this require urgent attention?"
+    },
+    "team": {
+      "type": "choice",
+      "instructions": "Choose a support team.",
+      "criteria": {
+        "10": "Billing",
+        "2": "Technical",
+        "1": "Sales"
+      }
+    },
+    "severity": {
+      "type": "score",
+      "instructions": "Rate the impact.",
+      "criteria": [
+        "Low",
+        "Medium",
+        "High"
+      ]
+    }
+  },
+  "rawChoiceCriteria": "{\"10\":\"Billing\",\"2\":\"Technical\",\"1\":\"Sales\"}",
+  "reply": {
+    "model": "strands-decider-2B-qwen3.5-v1-2610",
+    "answers": {
+      "severity": {
+        "type": "score",
+        "score": 1.6,
+        "confidence": 0.55,
+        "legend": {
+          "0": "Low",
+          "1": "Medium",
+          "2": "High"
+        },
+        "probabilities": {
+          "0": 0.1,
+          "1": 0.2,
+          "2": 0.7
+        }
+      },
+      "urgent": {
+        "type": "noul",
+        "noul": 0.86
+      },
+      "team": {
+        "type": "choice",
+        "choice": "10",
+        "probabilities": {
+          "1": 0.02,
+          "2": 0.21,
+          "10": 0.77
+        },
+        "confidence": 0.65
+      }
+    },
+    "usage": {
+      "input_tokens": 120,
+      "output_tokens": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "native",
+      "expected": "ok"
+    },
+    {
+      "id": "pinned-triage",
+      "expected": "ok"
+    },
+    {
+      "id": "wrong-model",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "missing-usage",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "wrong-media",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "duplicate-members",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "oversized-body",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "permission",
+      "code": "AccessDeniedException",
+      "status": 403,
+      "expected": "auth"
+    },
+    {
+      "id": "expired",
+      "code": "ExpiredTokenException",
+      "status": 403,
+      "expected": "auth"
+    },
+    {
+      "id": "unknown-endpoint",
+      "code": "ValidationError",
+      "status": 400,
+      "expected": "invalid_request"
+    },
+    {
+      "id": "model-failed",
+      "code": "ModelError",
+      "status": 424,
+      "expected": "invalid_request"
+    },
+    {
+      "id": "service-unavailable",
+      "code": "ServiceUnavailable",
+      "status": 503,
+      "expected": "provider_unavailable"
+    },
+    {
+      "id": "model-loading",
+      "code": "ModelNotReadyException",
+      "status": 429,
+      "expected": "provider_unavailable"
+    },
+    {
+      "id": "recovered",
+      "expected": "ok"
+    },
+    {
+      "id": "truncated-body",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "unknown-choice",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "wrong-legend",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "four-decimal-rounding",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "out-of-bound-distribution",
+      "expected": "nonconformant_response"
+    },
+    {
+      "id": "container-invalid",
+      "code": "ModelError",
+      "status": 424,
+      "originalStatusCode": 422,
+      "expected": "invalid_request"
+    },
+    {
+      "id": "container-throttled",
+      "code": "ModelError",
+      "status": 424,
+      "originalStatusCode": 429,
+      "expected": "rate_limited"
+    },
+    {
+      "id": "container-unavailable",
+      "code": "ModelError",
+      "status": 424,
+      "originalStatusCode": 503,
+      "expected": "provider_unavailable"
+    },
+    {
+      "id": "timeout",
+      "code": "ReadTimeoutError",
+      "status": 504,
+      "expected": "timeout"
+    }
+  ],
+  "routingCases": [
+    {"id":"configured-fallback","primary":"container-unavailable","on":"provider_unavailable","attempts":["provider_unavailable","ok"]},
+    {"id":"read-timeout-fallback","primary":"read-timeout","on":"timeout","attempts":["timeout","ok"]},
+    {"id":"read-timeout-with-outage-only","primary":"read-timeout","on":"provider_unavailable","attempts":["timeout"]},
+    {"id":"malformed-with-timeout-only","primary":"truncated-body","on":"timeout","attempts":["nonconformant_response"]}
+  ],
+  "pinnedTriage": {
+    "strandsRevision": "9a7470eb90e5afe5ae9f0e1dfc52d65bd3ab71b7",
+    "requestBody": "{\"state\":{\"text\":\"I was charged twice.\"},\"questions\":{\"team\":{\"type\":\"choice\",\"instructions\":\"Which team should handle this ticket?\",\"criteria\":{\"billing\":\"Payments, invoices, and duplicate charges\",\"technical\":\"Product faults and connectivity\",\"fraud\":\"Suspicious or unauthorized activity\"}},\"duplicate\":{\"type\":\"noul\",\"instructions\":\"Does the report describe a duplicate charge?\",\"criteria\":{\"true\":\"The same charge appears twice\",\"false\":\"No duplicate charge is reported\"}},\"level\":{\"type\":\"score\",\"instructions\":\"Rate the urgency of this ticket.\",\"criteria\":[\"Can wait\",\"Needs attention soon\",\"Needs immediate attention\"]}}}",
+    "requestSha256": "f5399f47e9a587378922181b406c60c0e55458297db7514904b2440e2a7354c9",
+    "replyBody": "{\"model\":\"strands-decider-2B-qwen3.5-v1-2610\",\"answers\":{\"level\":{\"type\":\"score\",\"score\":1.125,\"legend\":{\"0\":\"Can wait\",\"1\":\"Needs attention soon\",\"2\":\"Needs immediate attention\"},\"probabilities\":{\"0\":0.125,\"1\":0.625,\"2\":0.25},\"confidence\":0.4005},\"duplicate\":{\"type\":\"noul\",\"noul\":0.875},\"team\":{\"type\":\"choice\",\"choice\":\"billing\",\"probabilities\":{\"billing\":0.75,\"technical\":0.2,\"fraud\":0.05},\"confidence\":0.625}},\"usage\":{\"input_tokens\":42,\"output_tokens\":3},\"latency_ms\":41.25}",
+    "replySha256": "4dde7f2207f1bf677fae3a6bbd9a18c28b02f0b3d211b20138a53fc2d4390d5d",
+    "questions": [
+      {
+        "id": "team",
+        "instructions": "Which team should handle this ticket?",
+        "kind": "choice",
+        "options": [
+          {
+            "id": "billing",
+            "description": "Payments, invoices, and duplicate charges"
+          },
+          {
+            "id": "technical",
+            "description": "Product faults and connectivity"
+          },
+          {
+            "id": "fraud",
+            "description": "Suspicious or unauthorized activity"
+          }
+        ]
+      },
+      {
+        "id": "duplicate",
+        "instructions": "Does the report describe a duplicate charge?",
+        "kind": "binary",
+        "criteria": {
+          "yes": "The same charge appears twice",
+          "no": "No duplicate charge is reported"
+        }
+      },
+      {
+        "id": "level",
+        "instructions": "Rate the urgency of this ticket.",
+        "kind": "ordinal",
+        "levels": [
+          {
+            "id": "low",
+            "description": "Can wait"
+          },
+          {
+            "id": "mid",
+            "description": "Needs attention soon"
+          },
+          {
+            "id": "high",
+            "description": "Needs immediate attention"
+          }
+        ]
+      }
+    ]
+  }
+}

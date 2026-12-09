@@ -1,0 +1,362 @@
+{
+  "source": "https://aistudio.google.com/api-reference/decisions/create-decision",
+  "guide": "https://aistudio.google.com/docs/decisions-api",
+  "provenance": "Published request fields, credential header, safety codes and feedback reasons; authored object state and response values for deterministic offline controls.",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
+  "apiVersion": "v1beta",
+  "model": "gemini-decision-1",
+  "state": {
+    "subject": "Révision 🧪",
+    "account": {
+      "number": 12,
+      "a": "café"
+    }
+  },
+  "inputText": "{\"account\":{\"a\":\"café\",\"number\":12},\"subject\":\"Révision 🧪\"}",
+  "questions": [
+    {
+      "id": "flag",
+      "kind": "binary",
+      "instructions": "Did the review confirm an outage?",
+      "criteria": {
+        "yes": "An outage was confirmed",
+        "no": "No outage was confirmed"
+      }
+    },
+    {
+      "id": "team",
+      "kind": "choice",
+      "instructions": "Choose the responsible team.",
+      "options": [
+        {
+          "id": "équipe",
+          "description": "Specialist help"
+        },
+        {
+          "id": "aide",
+          "description": "General help"
+        },
+        {
+          "id": "z-route",
+          "description": "Follow-up"
+        }
+      ]
+    },
+    {
+      "id": "level",
+      "kind": "ordinal",
+      "instructions": "Rate urgency.",
+      "levels": [
+        {
+          "id": "low",
+          "description": "Can wait"
+        },
+        {
+          "id": "mid",
+          "description": "Soon"
+        },
+        {
+          "id": "high",
+          "description": "Immediate"
+        }
+      ]
+    }
+  ],
+  "wireQuestions": {
+    "flag": {
+      "type": "noul",
+      "instructions": "Did the review confirm an outage?",
+      "criteria": {
+        "true": "An outage was confirmed",
+        "false": "No outage was confirmed"
+      }
+    },
+    "team": {
+      "type": "choice",
+      "instructions": "Choose the responsible team.",
+      "criteria": {
+        "équipe": "Specialist help",
+        "aide": "General help",
+        "z-route": "Follow-up"
+      }
+    },
+    "level": {
+      "type": "score",
+      "instructions": "Rate urgency.",
+      "criteria": [
+        "Can wait",
+        "Soon",
+        "Immediate"
+      ]
+    }
+  },
+  "nativeAnswers": {
+    "level": {
+      "type": "score",
+      "score": 1.1,
+      "probabilities": {
+        "0": 0.4,
+        "1": 0.1,
+        "2": 0.5
+      },
+      "legend": {
+        "0": "Can wait",
+        "1": "Soon",
+        "2": "Immediate"
+      },
+      "confidence": 0.5
+    },
+    "team": {
+      "type": "choice",
+      "choice": "aide",
+      "probabilities": {
+        "z-route": 0.1,
+        "équipe": 0.45,
+        "aide": 0.45
+      },
+      "confidence": 0.45
+    },
+    "flag": {
+      "type": "noul",
+      "noul": 0,
+      "confidence": 1
+    }
+  },
+  "usage": {
+    "total_input_tokens": 42,
+    "total_output_tokens": 0
+  },
+  "effectiveChoiceOrder": [
+    "aide",
+    "z-route",
+    "équipe"
+  ],
+  "httpBlockCodes": [
+    "safety",
+    "prohibited_content",
+    "blocklist",
+    "image_safety",
+    "content_blocked"
+  ],
+  "feedbackReasons": [
+    "safety",
+    "other",
+    "blocklist",
+    "prohibited_content",
+    "image_safety"
+  ],
+  "cases": [
+    {
+      "id": "valid-tie",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ]
+    },
+    {
+      "id": "tie-reordered",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "reorder": true
+    },
+    {
+      "id": "near-tie",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "near": true
+    },
+    {
+      "id": "missing-metadata",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "noUsage": true
+    },
+    {
+      "id": "invalid-metadata",
+      "kind": "native",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ],
+      "badUsage": true
+    },
+    {
+      "id": "unknown-model-token",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "reportedModel": "reported-model-fixture"
+    },
+    {
+      "id": "http-empty",
+      "kind": "empty",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "broken-json",
+      "kind": "invalid",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-absent",
+      "kind": "absent",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-null",
+      "kind": "null",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-empty-map",
+      "kind": "empty-map",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-array",
+      "kind": "array",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-missing-answer",
+      "kind": "missing-answer",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-extra-answer",
+      "kind": "extra-answer",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-fake-refusal",
+      "kind": "fake-refusal",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "answers-feedback-text",
+      "kind": "feedback-text",
+      "attempts": [
+        "nonconformant_response",
+        "ok"
+      ]
+    },
+    {
+      "id": "unfamiliar-400",
+      "kind": "http-error",
+      "attempts": [
+        "invalid_request"
+      ],
+      "status": 400,
+      "code": "unrecognized"
+    },
+    {
+      "id": "input-limit-413",
+      "kind": "http-error",
+      "attempts": [
+        "limit_exceeded"
+      ],
+      "status": 413
+    },
+    {
+      "id": "auth-401",
+      "kind": "http-error",
+      "attempts": [
+        "auth"
+      ],
+      "status": 401
+    },
+    {
+      "id": "permission-403",
+      "kind": "http-error",
+      "attempts": [
+        "auth"
+      ],
+      "status": 403
+    },
+    {
+      "id": "rate-429",
+      "kind": "http-error",
+      "attempts": [
+        "rate_limited"
+      ],
+      "status": 429
+    },
+    {
+      "id": "outage-503",
+      "kind": "http-error",
+      "attempts": [
+        "provider_unavailable",
+        "ok"
+      ],
+      "status": 503
+    },
+    {
+      "id": "transport-timeout",
+      "kind": "timeout",
+      "attempts": [
+        "timeout"
+      ]
+    },
+    {
+      "id": "fallback-key",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "clearPrimary": true,
+      "credential": "gemini-key"
+    },
+    {
+      "id": "explicit-key",
+      "kind": "native",
+      "attempts": [
+        "ok"
+      ],
+      "override": "explicit-key",
+      "credential": "explicit-key"
+    },
+    {
+      "id": "empty-override",
+      "kind": "native",
+      "attempts": [
+        "auth"
+      ],
+      "override": "",
+      "zeroSends": true
+    }
+  ]
+}

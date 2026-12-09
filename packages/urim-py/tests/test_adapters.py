@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 
 import pytest
 from conftest import JEV, SEVERITY, SHARED, TRIAGE, load
@@ -106,13 +107,15 @@ def test_credential_never_in_errors_attempts_reprs_or_logs(caplog):
     assert FAKE_KEY not in blob and FAKE_KEY not in caplog.text
 
 
-def test_transport_exception_is_internal_and_does_not_leak_the_key():
+def test_known_transport_exception_is_unavailable_and_does_not_leak_the_key():
     def boom(request):
         raise httpx.ConnectError("connection refused", request=request)
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(boom))
-    r = decide([fake_adapter()], http, {FAKE_ENV: FAKE_KEY})
-    assert not r.ok and r.attempts[0].outcome == "internal" and FAKE_KEY not in str(r.error)
+    r = decide([fake_adapter()], http, {FAKE_ENV: FAKE_KEY}, d=replace(TRIAGE, tiers=(JEV,), failover_on=()))
+    assert not r.ok and r.error.type == "provider_unavailable"
+    assert r.attempts[0].outcome == "provider_unavailable" and FAKE_KEY not in str(r.error)
+    assert isinstance(r.error.__cause__, httpx.ConnectError)
 
 
 def test_529_is_provider_unavailable():

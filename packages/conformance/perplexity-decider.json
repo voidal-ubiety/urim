@@ -1,0 +1,187 @@
+{
+  "source": "https://docs.perplexity.ai/api-reference/decisions-post",
+  "provenance": "Authored request and synthetic replies using the published named-answer shapes and numeric Noul, choice and score examples. Model drift, missing metadata and HTTP errors are synthetic controls.",
+  "endpoint": "https://api.perplexity.ai/v1/decisions",
+  "request": {
+    "state": {
+      "review": "The audio is clear, but the charging port stopped working."
+    },
+    "questions": [
+      {
+        "id": "defect",
+        "kind": "binary",
+        "instructions": "Does the report describe a device fault?",
+        "criteria": null
+      },
+      {
+        "id": "sentiment",
+        "kind": "choice",
+        "instructions": "Choose the overall sentiment.",
+        "options": [
+          {
+            "id": "positive",
+            "description": "Satisfied"
+          },
+          {
+            "id": "mixed",
+            "description": "Both praise and complaint"
+          },
+          {
+            "id": "negative",
+            "description": "Dissatisfied"
+          }
+        ]
+      },
+      {
+        "id": "severity",
+        "kind": "ordinal",
+        "instructions": "Rate the impact of the fault.",
+        "levels": [
+          {
+            "id": "cosmetic",
+            "description": "Appearance only"
+          },
+          {
+            "id": "inconvenient",
+            "description": "Still usable with difficulty"
+          },
+          {
+            "id": "unusable",
+            "description": "Unable to use the product"
+          }
+        ]
+      }
+    ]
+  },
+  "wireQuestions": {
+    "defect": {
+      "type": "noul",
+      "instructions": "Does the report describe a device fault?"
+    },
+    "sentiment": {
+      "type": "choice",
+      "instructions": "Choose the overall sentiment.",
+      "criteria": {
+        "positive": "Satisfied",
+        "mixed": "Both praise and complaint",
+        "negative": "Dissatisfied"
+      }
+    },
+    "severity": {
+      "type": "score",
+      "instructions": "Rate the impact of the fault.",
+      "criteria": [
+        "Appearance only",
+        "Still usable with difficulty",
+        "Unable to use the product"
+      ]
+    }
+  },
+  "answers": {
+    "severity": {
+      "type": "score",
+      "score": 1.7838686319784252,
+      "confidence": 0.7838686319784252,
+      "legend": {
+        "0": "Appearance only",
+        "1": "Still usable with difficulty",
+        "2": "Unable to use the product"
+      },
+      "probabilities": {
+        "2": 0.7922925868920411,
+        "0": 0.008423954913615923,
+        "1": 0.199283458194343
+      }
+    },
+    "defect": {
+      "type": "noul",
+      "noul": 0.9424522889347015
+    },
+    "sentiment": {
+      "type": "choice",
+      "choice": "mixed",
+      "confidence": 0.9255246944002182,
+      "probabilities": {
+        "negative": 0.02900031995787183,
+        "positive": 0.020649883775315993,
+        "mixed": 0.9503497962668123
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 367,
+    "output_tokens": 3
+  },
+  "cases": [
+    {
+      "id": "pinned",
+      "selector": "pplx-decider-v1.3",
+      "reportedModel": "pplx-decider-v1.3",
+      "http": 200,
+      "expected": [
+        "ok"
+      ]
+    },
+    {
+      "id": "alias-echo",
+      "selector": "pplx-decider-latest",
+      "reportedModel": "pplx-decider-latest",
+      "http": 200,
+      "expected": [
+        "ok"
+      ]
+    },
+    {
+      "id": "alias-later-report",
+      "selector": "pplx-decider-latest",
+      "reportedModel": "pplx-decider-v1.4",
+      "http": 200,
+      "expected": [
+        "ok"
+      ]
+    },
+    {
+      "id": "missing-model",
+      "selector": "pplx-decider-v1.3",
+      "http": 200,
+      "expected": [
+        "nonconformant_response"
+      ]
+    },
+    {
+      "id": "missing-usage",
+      "selector": "pplx-decider-v1.3",
+      "reportedModel": "pplx-decider-v1.3",
+      "http": 200,
+      "omitUsage": true,
+      "expected": [
+        "nonconformant_response"
+      ]
+    },
+    {
+      "id": "unknown-model",
+      "selector": "unrecognized-fixture-model",
+      "http": 400,
+      "expected": [
+        "invalid_request"
+      ]
+    },
+    {
+      "id": "auth",
+      "selector": "pplx-decider-v1.3",
+      "http": 401,
+      "expected": [
+        "auth"
+      ]
+    },
+    {
+      "id": "outage",
+      "selector": "pplx-decider-v1.3",
+      "http": 503,
+      "expected": [
+        "provider_unavailable",
+        "ok"
+      ]
+    }
+  ]
+}

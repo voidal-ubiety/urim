@@ -20,6 +20,7 @@ from .cuts import resolve_cuts
 from .emit import emit
 from .envelope import build_envelope
 from .errors import UrimError
+from .lock import descriptor_pin_issues
 from .plan import _UNSET, next_step, plan_attempts
 from .testing import Adapter, SendIO
 from .types import (
@@ -75,7 +76,7 @@ def _prod_problems(d: Definition, lock: Lock | None) -> list[str]:
     h = emit(d).hash
     if lock.contract.hash != h:
         return [f"{d.contract}: lock hash {lock.contract.hash} != emitted {h}"]
-    return [f"{d.contract}: no cutoff for {m}" for m in _missing_cuts(d, lock)]
+    return descriptor_pin_issues(d, lock) + [f"{d.contract}: no cutoff for {m}" for m in _missing_cuts(d, lock)]
 
 
 def missing_adapters(d: Definition, adapters: Sequence[Adapter]) -> list[str]:
@@ -131,12 +132,19 @@ async def _send_once(
     http: Any,
     cancel: asyncio.Event | None,
     remaining_ms: float | None,
+    before_send: Callable[[], None] | None = None,
 ) -> tuple[WireReply | UrimError, bool]:
     """Returns (outcome, deadline_spent). deadline_spent: the deadline timeout fired (not an adapter timeout error)."""
     if remaining_ms is not None and remaining_ms <= 0:
         return UrimError("timeout", f"deadline exhausted before {tier.id}", tier=tier.id), True
     io_cancel = asyncio.Event()
-    send = asyncio.ensure_future(adapter.send(req, SendIO(credential, io_cancel, http)))
+
+    async def invoke() -> WireReply:
+        if before_send is not None:
+            before_send()
+        return await adapter.send(req, SendIO(credential, io_cancel, http))
+
+    send = asyncio.ensure_future(invoke())
     send.add_done_callback(_swallow)
     caller = None if cancel is None else asyncio.ensure_future(cancel.wait())
     try:
@@ -279,6 +287,16 @@ class Client:
             return fail(
                 UrimError("lock_violation", f"{d.contract} was not checked at startup (pass it in decisions)"), []
             )
+
+        def pins() -> None:
+            problems = _prod_problems(d, self._lock_for(d)) if self._mode == "prod" else []
+            if problems:
+                raise UrimError("lock_violation", "; ".join(problems))
+
+        try:
+            pins()
+        except UrimError as pin_error:
+            return fail(pin_error, [])
         parsed = d.input.parse(input)
         if not parsed.ok:
             return fail(UrimError("invalid_input", "input does not match the schema", issues=parsed.issues), [])
@@ -314,11 +332,17 @@ class Client:
                 self._http,
                 cancel,
                 remaining,
+                pins,
             )
             deadline_spent = deadline_spent or spent
+            try:
+                pins()
+            except UrimError as pin_error:
+                return fail(pin_error, [*attempts, Attempt(step.tier.id, "lock_violation", self._now() - t0)])
             decoded = decode_reply(d, step.tier, sent) if isinstance(sent, WireReply) else None
             latency = self._now() - t0
-            if isinstance(sent, WireReply) and (rid := request_id_of(step.tier, sent)) is not None:
+            rid = request_id_of(step.tier, sent) if isinstance(sent, WireReply) else sent.request_id
+            if rid is not None:
                 request_ids[step.tier.id] = rid
             if decoded is not None and decoded.ok:
                 attempts.append(Attempt(step.tier.id, "ok", latency))

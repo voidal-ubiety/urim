@@ -21,6 +21,7 @@ class SendIO:
     credential: str = field(repr=False)
     cancel: asyncio.Event
     http: Any = None  # an httpx.AsyncClient when the client was given one
+    credential_override: bool = False
 
 
 class Adapter(Protocol):

@@ -13,12 +13,27 @@ from urim import (
     estimate_input_tokens,
     read_envelope,
     resolve_cuts,
+    tier,
 )
 from urim.boundary import to_json
 from urim.camps import DecodedOk
 from urim.types import Attempt, WireReply
 
 CODEC = load(SHARED / "codec.vectors.json")
+
+
+def test_legacy_decider_aliases_accept_echoes_and_known_versioned_replies():
+    body = next(c["body"] for c in CODEC["decode"] if c["name"] == "systemone triage ok")
+    for family in ("pplx-decider", "pplx-decider-flash"):
+        alias = family + "-latest"
+        pplx = tier(
+            provider="perplexity", model=alias, version="1.2", camp="systemone", question_types=["noul", "choice"]
+        )
+        for model in (alias, family + "-v1.2", family + "-v1.3"):
+            assert isinstance(decode_reply(TRIAGE, pplx, WireReply(200, {}, {**body, "model": model})), DecodedOk)
+        unmatched = decode_reply(TRIAGE, pplx, WireReply(200, {}, {**body, "model": family + "-future-fixture"}))
+        assert not isinstance(unmatched, DecodedOk)
+        assert unmatched.error.type == "lock_violation"
 
 
 def test_emit_triage_matches_ts_golden():

@@ -1,15 +1,43 @@
-// D: the one error class and its closed type list (design §5.3, D11).
-export type ErrorType =
-  | "invalid_input" | "invalid_definition" | "lock_violation"
-  | "auth" | "invalid_request" | "refused" | "limit_exceeded"
-  | "timeout" | "provider_unavailable" | "rate_limited" | "quota_exceeded"
-  | "nonconformant_response" | "budget"
-  | "cancelled" | "all_tiers_failed" | "internal";
+// Runtime names are plain strings in JSON and in existing locks.
+const legacyFallback = {
+  Timeout: "timeout",
+  ProviderUnavailable: "provider_unavailable",
+  RateLimited: "rate_limited",
+  QuotaExceeded: "quota_exceeded",
+  NonconformantResponse: "nonconformant_response",
+  Budget: "budget",
+} as const;
 
-/** Types that `failover.on` may list. Everything else always abstains. */
-export const FAILOVER_TYPES: ReadonlySet<ErrorType> = new Set<ErrorType>([
-  "timeout", "provider_unavailable", "rate_limited", "quota_exceeded", "nonconformant_response", "budget",
-]);
+/** Reasons an ordered decision policy can explicitly route to another tier. */
+export const FailureReason = Object.freeze({
+  ...legacyFallback,
+  AcceptanceFailed: "acceptance_failed",
+} as const);
+export type FailureReason = (typeof FailureReason)[keyof typeof FailureReason];
+
+/** All codes reported by the decision clients, including terminal errors. */
+export const ErrorCode = Object.freeze({
+  ...FailureReason,
+  InvalidInput: "invalid_input",
+  InvalidDefinition: "invalid_definition",
+  LockViolation: "lock_violation",
+  Auth: "auth",
+  InvalidRequest: "invalid_request",
+  Refused: "refused",
+  LimitExceeded: "limit_exceeded",
+  Cancelled: "cancelled",
+  AllTiersFailed: "all_tiers_failed",
+  Internal: "internal",
+} as const);
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+export type ErrorType = Exclude<ErrorCode, typeof ErrorCode.AcceptanceFailed>;
+
+/** The urim/1 failover contract predates ordered acceptance. */
+export const FAILOVER_TYPES: ReadonlySet<ErrorType> = new Set(Object.values(legacyFallback));
+
+export function isFailureReason(code: ErrorCode): code is FailureReason {
+  return code === FailureReason.AcceptanceFailed || FAILOVER_TYPES.has(code);
+}
 
 export type Issue = { readonly path: string; readonly message: string };
 

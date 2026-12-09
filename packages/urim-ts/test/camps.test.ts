@@ -49,6 +49,18 @@ test("fastino: sends fastino/GLiDE", () => {
 });
 
 // ---- systemone decode ----
+test("legacy Decider aliases accept echoes and known versioned replies", () => {
+  for (const family of ["pplx-decider", "pplx-decider-flash"]) {
+    const alias = family + "-latest";
+    const pplx = tier({ provider: "perplexity", model: alias, version: "1.2", camp: "systemone", questionTypes: ["noul", "choice"] });
+    for (const model of [alias, family + "-v1.2", family + "-v1.3"]) {
+      assert.ok(decodeReply(triage, pplx, reply(triageOk(0.9, "data", model))).ok, model);
+    }
+    const unmatched = decodeReply(triage, pplx, reply(triageOk(0.9, "data", family + "-future-fixture")));
+    assert.ok(!unmatched.ok);
+    assert.equal(unmatched.error.type, "lock_violation");
+  }
+});
 test("systemone noul: label from P(yes), confidence by the normalized formula (p_max-1/2)/(1/2)", () => {
   const r = decodeReply(triage, JEV, reply(triageOk()));
   assert.ok(r.ok);
@@ -58,7 +70,7 @@ test("systemone noul: label from P(yes), confidence by the normalized formula (p
 });
 for (const [p, label] of [[0.2, "no"], [0.5, "yes"], [0.51, "yes"]] as const) {
   test(`systemone noul P(yes)=${p} -> ${label}`, () => {
-    const r = decodeReply(triage, JEV, reply(s1Body({ page: s1Noul(p), team: s1Choice("data", 0.5, { data: 1 }) })));
+    const r = decodeReply(triage, JEV, reply(s1Body({ page: s1Noul(p), team: s1Choice("data", 0.5, { billing: 0, platform: 0, identity: 0, data: 1 }) })));
     assert.ok(r.ok); assert.equal(r.answers["page"]?.value, label);
   });
 }
@@ -67,9 +79,9 @@ test("systemone choice keeps native confidence", () => {
   assert.ok(r.ok); assert.equal(r.answers["team"]?.value, "billing"); assert.equal(r.answers["team"]?.confidence, 0.4);
 });
 test("systemone score: label is argmax of probabilities, not the rounded expected index", () => {
-  const body = s1Body({ sev: s1Score(1.4, 0.3, { "0": 0.45, "1": 0.1, "2": 0.45000001 }, { "0": "l", "1": "m", "2": "h" }), page: s1Noul(0.1) });
+  const body = s1Body({ sev: s1Score(1.00000002, 0.3, { "0": 0.45, "1": 0.1, "2": 0.45000001 }, { "0": "l", "1": "m", "2": "h" }), page: s1Noul(0.1) });
   const r = decodeReply(severity, JEV, reply(body));
-  assert.ok(r.ok); assert.equal(r.answers["sev"]?.value, "high"); assert.equal(r.answers["sev"]?.native.value, 1.4);
+  assert.ok(r.ok); assert.equal(r.answers["sev"]?.value, "high"); assert.equal(r.answers["sev"]?.native.value, 1.00000002);
 });
 test("systemone choice outside labels is nonconformant", () => {
   const r = decodeReply(triage, JEV, reply(s1Body({ page: s1Noul(0.9), team: s1Choice("maybe", 0.9, {}) })));
@@ -127,9 +139,9 @@ test("decisions decode: score label from argmax probabilities, predicate from pr
   assert.equal(r.answers["page"]?.value, "no");
   assert.ok(Math.abs((r.answers["page"]?.confidence ?? 0) - 0.6) < 1e-12);
 });
-test("decisions decode: null names fall back to question order", () => {
+test("decisions decode: null names cannot correlate named requests", () => {
   const r = decodeReply(severity, OPENAI, reply(dBody([dScore(null, 0.2, 0.9, sevLevels.map((l, i) => ({ ...l, probability: i === 0 ? 0.9 : 0.05 }))), dPredicate(null, 0.99)])));
-  assert.ok(r.ok); assert.equal(r.answers["sev"]?.value, "low"); assert.equal(r.answers["page"]?.value, "yes");
+  assert.ok(!r.ok); assert.equal(r.error.type, "nonconformant_response");
 });
 test("decisions decode: boolean choice value never matches a string label", () => {
   const ot = tier({ provider: "openai", model: "gpt-6-luna", version: "0", camp: "decisions", questionTypes: ["noul", "choice"] });
@@ -142,6 +154,6 @@ test("decisions decode: a per-question refusal maps to the existing `refused` er
   assert.equal(r.error.requestId, "req_123");
 });
 test("decisions decode: usage surfaced", () => {
-  const r = decodeReply(severity, OPENAI, reply(dBody([dScore("sev", 1, 0.5, sevLevels), dPredicate("page", 0.9)])));
+  const r = decodeReply(severity, OPENAI, reply(dBody([dScore("sev", 1.6, 0.5, sevLevels), dPredicate("page", 0.9)])));
   assert.ok(r.ok); assert.deepEqual(r.usage, { inputTokens: 800, outputTokens: 0 });
 });

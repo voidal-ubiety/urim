@@ -1,0 +1,338 @@
+# Ordered decision API
+
+`UrimClient` runs ordered definitions created with `defineDecision` or Python's `define_decision`.
+Give each client a routing policy and optional provider-keyed credentials. Both ordered
+entry points resolve those keys when constructed. A provider override wins over the adapter's
+environment lookup. An explicit `env` mapping supplies the entire environment for that client,
+including an empty mapping. Otherwise the client reads only configured adapter key names from the
+host. Build a new client to pick up key rotation. A compact
+`{provider, model}` tier binds to one exact configured target and its scoped capability. The
+configured tier version identifies the SDK tier. The result reports the provider's returned model
+and leaves the serving revision unresolved.
+`routingContext` / `routing_context` accepts application metadata that stays local to the call.
+With a static policy, target order comes from the definition. See the offline [TypeScript](conformance/consumer.mts)
+and [Python](conformance/consumer.py) examples for a choice result and a registered execution lock.
+
+The current package-root result and plan types use one import per contract. Update older V2 type imports as follows:
+
+| Previous type | Current package-root type |
+| --- | --- |
+| `ResultV2` | `DecisionResult` |
+| `OutcomeV2` | `QuestionOutcome` |
+| `ExecutionPlanV2` | `ExecutionPlan` |
+| `PlanStepV2` | `PlanStep` |
+| `PlanFailureBranchV2` | `FailureBranch` |
+
+The result, plan and serialized envelope structures are unchanged.
+
+Use the package-root `RoutingPolicy` wherever code imported `RoutingPolicyV2`. It is the shared
+policy shape for both clients. Set a policy on ordinary `UrimClient` at construction. The advanced
+`createClientV2` / `create_client_v2` interface takes a policy explicitly on each call.
+
+The package roots expose named values for providers, question kinds, acceptance and outcome status,
+failure reasons, and error codes. Use `NativeCamp`, `CapabilitySupport`, `ClientMode`, `CostMode`
+and `QualityMetric` for the other closed routing inputs. Results also expose named values for attempt
+outcomes, confidence provenance, assessments, cost, timing and execution-plan actions. Serialized
+values keep their existing spellings. Python callers can use an enum member's `.value` wherever the
+public type is a string literal. All application IDs, including custom adapter provider IDs, remain strings.
+
+## Routing rules
+
+Start with scoped targets whose IDs appear in the decision's eligible tiers. The developer chooses
+the measurement and threshold. This example uses a synthetic economy target.
+
+```ts
+import { FailureReason, type RoutingPolicy } from "@voidal-ubiety/urim";
+
+const routing = {
+  targets: [jevTarget, economyTarget, openaiTarget],
+  selection: {
+    rules: [{ id: "highVolume", field: "site.callsPerMinute", atLeast: 500, tierId: economyTarget.tierId }],
+    otherwise: jevTarget.tierId,
+    onFailure: [{ reason: FailureReason.ProviderUnavailable, tierId: openaiTarget.tierId }],
+  },
+} satisfies RoutingPolicy;
+```
+
+```python
+from urim import FailureReason, RoutingFallback, RoutingPolicy, RoutingRule, RoutingSelection
+
+routing = RoutingPolicy(
+    targets=(jev_target, economy_target, openai_target),
+    selection=RoutingSelection(
+        rules=(RoutingRule(
+            id="highVolume", field="site.callsPerMinute", at_least=500, tier_id=economy_target.tier_id
+        ),),
+        otherwise=jev_target.tier_id,
+        on_failure=(RoutingFallback(
+            reason=FailureReason.PROVIDER_UNAVAILABLE.value, tier_id=openai_target.tier_id
+        ),),
+    ),
+)
+```
+
+Pass `routing` to `UrimClient`. Each rule and fallback names a tier in `targets`.
+For configuration files, pass the decoded JSON object to `RoutingPolicy.fromJSON(document)`
+or `RoutingPolicy.from_json(document)`. JSON uses the TypeScript field spellings.
+
+The first matching rule supplies the initial tier. Missing measurements fall through to
+`otherwise`. Present operands must be numbers. Pass a nested object such as
+`{ site: { callsPerMinute: 500 } }` as the per-call routing context. It stays local.
+With `skipUnsupported` / `skip_unsupported`, an ineligible preferred tier can fall through to
+the eligible `otherwise` tier before any send. Follow-on sends require a configured failure reason,
+and a decision invokes each tier at most once. HTTP authentication errors are terminal.
+Use a policy without `selection` for the definition's declared tier order.
+
+`explain` and the result include the matched rule, actual primary tier and ineligible initial
+targets. The attempt trace records the failure that led to each fallback. Production locks bind
+the rule order, fields, thresholds, scoped targets and fallback mapping. The per-call measurement
+does not enter the lock.
+
+## V2 request and response primitives
+
+`decodeReplyV2`, `buildResultV2` and `readDecisionEnvelope` (Python: `decode_reply_v2`,
+`build_result_v2`, `read_decision_envelope`) implement the [portable response contract](contracts/poc-1/README.md).
+The legacy `createClient` / `create_client` path continues to use record definitions, labels,
+interpret callbacks, and `urim/1` envelopes and locks. The V2 decode and build functions are pure
+operations over the supplied request and reply.
+
+Import `DecisionEnvelope` in place of `EnvelopeV2`. It describes the existing `urim/2`
+frame. TypeScript's reader returns the checked envelope or issues. Python's reader returns
+`(ok, issues)` and leaves typed reconstruction to `from_json`. Use
+`readEnvelope` / `read_envelope` for the separate `urim/1` frame.
+
+A `RequestV2` is the compiled in-memory view of the actual request: endpoint family, wire model,
+JSON-object state, ordered questions/options, explicit strict/partial acceptance and raw selection.
+It is not a new authoring/configuration language or a capability/dispatch grant. Its producer must
+preserve actual sent meaning/order and verify model/endpoint/account eligibility before I/O. The explicit compiler below binds this view to a native request artifact. The explicit client below integrates transport and quality;
+registered SDK production admission uses the [V2 execution lock](IDENTITY.md). Never infer that legacy binary descriptions are redundant or silently drop criteria.
+
+```ts
+import { decodeReplyV2, buildResultV2, readDecisionEnvelope } from "@voidal-ubiety/urim";
+// compiledRequest, tier and reply belong to the same actual attempt.
+const decoded = decodeReplyV2(compiledRequest, tier, reply, {
+  policyRejectedIds: [], // explicit caller policy results, not automatic threshold evaluation
+});
+const result = buildResultV2({
+  def: decision, contractHash, tier, decoded, cuts: {}, attempts,
+  requestIds: {}, at: new Date().toISOString(),
+});
+if (result.envelope) {
+  const checked = readDecisionEnvelope(JSON.parse(JSON.stringify(result.envelope)));
+  // Use outcomes/acceptance/modelIdentity. Never relabel this object as urim/1.
+}
+```
+
+Python uses `RequestV2`, `QuestionV2` and `OptionV2` from `urim`, with snake_case attributes.
+Use `urim.boundary.to_json` for camelCase JSON. After `read_decision_envelope(wire)` succeeds,
+`from_json(DecisionEnvelope, wire)` restores typed nested outcomes/answers and frozen containers.
+The boundary selects a dataclass union only for one matching literal discriminator; unknown or
+ambiguous data do not acquire a guessed variant. `from_json` itself assumes prior validation.
+
+Decoding validates all native answers before reducing them. It preserves native expected ordinal
+index separately from the modal selected level, declared order even for numeric-looking IDs,
+complete labeled distributions and confidence provenance. A well-formed refusal retains siblings.
+Strict accepts only all-answered; partial requires at least one answered outcome. Explicit
+`policyRejectedIds` / `policy_rejected_ids` turn answered items into quality abstentions without
+losing their answers; IDs must be unique requested strings and apply only to answered items.
+Automatic cutoff selection and quality fallback are separate policies.
+
+Policy rejection returns `ok: false`, `acceptance_failed` and the full V2 envelope/outcomes.
+Malformed native data invalidate the complete response in either mode; unsupported compiled views
+return `invalid_definition`. Such failures have no invented envelope. V2 errors are portable data;
+the existing `UrimError` and V1 retry list are unchanged. HTTP error classification reuses existing
+rules and preserves request ID/status/retry information; milliseconds remain milliseconds.
+
+Default profiles require native confidence/distributions and model/token metadata. Missing required
+data fail, never become invented zero or an echoed request model. The explicit unavailable sentinel
+option stays conditional on separately reviewed endpoint/model evidence; shipped descriptors do not
+enable it. Unknown confidence/mode can then stay null while the raw native zero/expectation remains.
+A model alias, returned date-looking string or local tier version never establishes an immutable
+serving revision: this decoder always sets `resolved: null`.
+
+`captureRaw` / `capture_raw` retains a snapshot of the decoded native JSON after successful native
+validation, including acceptance-rejected results. It cannot change normalized values or acceptance.
+Malformed replies remain available to the calling transport, not in an invented success envelope.
+Non-JSON/cyclic data are rejected consistently in both modes. Defensive in-memory JSON depth limits
+are 64 for compiled/native inputs and 128 for the full envelope including retained raw data; these
+are local API limits, not provider claims. Raw/native/user keys retain their original spelling.
+
+The result builder reuses the legacy metadata calculations while explicitly selecting V2 fields.
+It checks decoded tier/acceptance consistency and frame shape; a secondary tier without supplied
+failure history cannot invent an outage reason. Frame metadata, contract hashes, prices and attempt
+history are caller-supplied data, not execution attestations. Old V1 locks cannot certify V2 semantics;
+the [V2 execution contract](IDENTITY.md) binds profile, adapter and policy for registered SDK calls.
+
+The separate reader validates version, required members, finite numeric units, confidence/distribution/
+score consistency, outcome acceptance, ISO timestamp format and retained metadata shapes. Additive
+JSON fields are allowed. This establishes data consistency, not provenance, truthful timestamps,
+calibrated correctness, model availability, effective capability grants or live serving identity.
+Offline synthetic cases and local builds do not establish released support or model quality.
+
+## Configuring fallback by name
+
+The package roots export `FailureReason` for routing and `ErrorCode` for inspecting errors.
+For example, set `on: [FailureReason.ProviderUnavailable]` in a TypeScript policy or
+`on=(FailureReason.PROVIDER_UNAVAILABLE,)` in a Python policy. Both serialize as
+`["provider_unavailable"]` and match existing locks with that value. An outage can then
+advance to the next tier. An authentication failure stops. Inspect it with
+`error.type === ErrorCode.Auth` in TypeScript or `error.type == ErrorCode.AUTH.value`
+in Python. The Python error field retains its original string-literal type.
+Only ordered policies support the additional
+`acceptance_failed` reason for a rejected result.
+
+## Ordered code-first compilation
+
+`defineDecisionV2` / `define_decision_v2` is an explicit code-first companion to the unchanged
+V1 `defineDecision`. It requires a contract name, existing tiers/schema adapter and an ordered
+array/tuple of `QuestionV2`. Each question has its own string ID. Binary questions explicitly use
+`criteria: null` for a self-contained instruction, or supply both separate yes/no criteria. Choice
+options and ordinal levels use ordered `OptionV2` arrays. No legacy record is silently converted;
+numeric-looking object keys cannot recover lost declaration order.
+
+```ts
+import { defineDecisionV2, compileRequestV2 } from "@voidal-ubiety/urim";
+const decisionV2 = defineDecisionV2({
+  contract: "routing@1.0.0", tiers: [configuredTier], input: inputSchema,
+  questions: [{ id: "urgent", kind: "binary", instructions: "Is this an urgent request?", criteria: null }],
+});
+const compiled = compileRequestV2(decisionV2, configuredTier.id, inputValue, {
+  capability: reviewedCapability, // explicit scoped configuration; no implicit model-list grant
+  acceptance: "strict", captureRaw: false,
+});
+if (compiled.ok) {
+  // An explicit V2 transport must send wire.url/body/headers without changing their meaning.
+  // Decode that attempt with compiled.compiled.request and the selected tier.
+}
+```
+
+Python uses `define_decision_v2(contract=..., tiers=..., input=..., questions=...)`, then
+`compile_request_v2(definition, tier_id, input, capability=...)`. `QuestionV2`, `OptionV2`,
+`CapabilityProfile`, `CompiledRequestV2` and compile result types retain snake_case attributes;
+`to_json`/`from_json` preserve the typed compiled artifact at the existing JSON boundary.
+A V2 definition can supply metadata to `buildResultV2` / `build_result_v2` directly.
+
+A capability profile identifies `id`, `revision`, `profile: "urim/poc-1"`,
+`adapterRevision: "urim/request-1"`, provider/family/exact wire model, endpoint, API-version label,
+feature headers, explicit support state, question kinds, known question/choice/ordinal count limits
+and documentary source URLs. No capability profiles are automatically inferred from descriptor
+model rows. Supply a reviewed profile applicable to the caller's actual deployment/account scope;
+unknown, unsupported, missing or mismatched support produces `invalid_definition` with question
+context and no compiled artifact. Nullable counts mean unknown and reject the relevant use.
+Configured counts can narrow the common profile; they cannot enlarge its bounds.
+
+`endpoint` defaults to the descriptor URL, `apiVersion` defaults to null and `featureHeaders` to
+empty. Overrides must match the selected profile exactly; header names compare case-insensitively
+without accepting duplicate spellings. Credentials, cookies and transport ownership headers are
+rejected from these feature maps. Endpoint/source URLs must be HTTPS without credentials, query
+or fragment; there is no redirect handling. Secret values do not belong in profiles. The returned
+wire artifact contains the normalized required feature headers and the artifact carries the API
+version label and hash of the complete selected profile. The label does not automatically signal
+an API version to a server: reviewed endpoint/header rules and the real transport must do that.
+The legacy adapter send method does not forward these extra headers and must not be assumed to support this path.
+
+Schema parsing and optional pure preparation run before request validation; failures return typed
+`invalid_input` without copying input or exception text into diagnostics. Caller-owned questions,
+tiers, state and profiles are snapshotted rather than frozen in place. Callback bindings are captured;
+Urim cannot prove that caller code is pure or that external mutable closure state stayed unchanged.
+System One preserves separate binary criteria; the default Decisions mapping rejects them rather
+than dropping or rewriting them. The compiled view and native body share the snapshotted state/order.
+
+Known narrower Decisions `input_json` bounds are checked in addition to the common profile:32
+container levels,10,000 values and256KiB compact UTF-8 JSON. Local counting starts the root container
+at one and conservatively includes object key strings as well as all JSON values; it can reject
+some inputs a provider would accept. Text lengths use Unicode code points, bytes use compact UTF-8;
+these units are not token counts. Other native context/token, account, rate, availability and serving
+revision conditions need applicable evidence and real admission/transport handling. No guessed
+character/token ratio or compiler/profile hash proves those conditions.
+
+Compilation is pure and performs no HTTP request, lock admission, retry, quality fallback or release.
+Existing V1 clients/defaults/interpret/locks are unchanged. No compiled artifact is a remote execution,
+account-access, immutable model, source-truth or release attestation. The independent request corpus
+and synthetic conditional profiles exercise mappings; they do not certify live or released support.
+
+## Explicit development client and quality fallback
+
+`createClientV2` / `create_client_v2` integrates the compiler and decoder for controlled development.
+The legacy `createClient` / `create_client` still returns `urim/1`. The new client defaults to `dev`;
+`prod` requires explicit registered definition/policy/[V2 lock](IDENTITY.md) combinations and rejects
+unbound, stale or unregistered execution before transport. Independent integrated conformance and
+release/live verification remain separate gates.
+Optional explicit per-attempt/total known-estimate policy and per-target time allocations are
+documented in [cost and deadline semantics](COSTS.md); they do not guarantee a provider bill ceiling.
+
+A `RoutingPolicy` supplies exactly one `RoutingTarget` for every definition tier. Each target selects its
+reviewed capability/endpoint/API-version/feature-header scope and optional ordered quality rules.
+The client snapshots the definition and policy, parses/prepares input once and compiles all targets
+before I/O. Invalid input or an unskipped compilation error stops before any send. With explicit
+`skipUnsupported: true` (`skip_unsupported=True`), incompatible compiler targets are recorded as
+`skipped_unsupported`, never as outages. No compatible targets yields `invalid_definition`.
+For example, a Decisions target cannot represent separate yes/no criteria on a binary question.
+With skipping enabled, an eligible System One target can answer that question for any valid ID.
+Malformed prepared state ends the call with `invalid_input` before either target receives a request.
+
+```ts
+import { createClientV2 } from "@voidal-ubiety/urim";
+import { openaiDecisions } from "@voidal-ubiety/urim/adapters";
+const clientV2 = createClientV2({
+  adapters: [primaryAdapter, openaiDecisions()], env: process.env, deadlineMs: 1500,
+  onSettled: async record => { /* record.settled === "urim/2"; inspect record.result */ },
+});
+const resultV2 = await clientV2.decide(decisionV2, inputValue, {
+  targets: [
+    { tierId: primary.id, capability: primaryProfile,
+      quality: [{ questionId: "urgent", metric: "binary_margin_v1", cutoff: 0.7 }] },
+    { tierId: secondary.id, capability: secondaryProfile,
+      quality: [{ questionId: "urgent", metric: "binary_margin_v1", cutoff: 0.8 }] },
+  ],
+  on: ["acceptance_failed", "provider_unavailable", "timeout"],
+  acceptance: "strict", captureRaw: false,
+});
+await clientV2.flush(); // joins hook completion; hook errors do not change the decision result
+// Interpret an accepted result explicitly here; a thrown consumer exception never repeats I/O.
+```
+
+Python uses `RoutingPolicy(targets=(RoutingTarget(...), ...), on=(...), acceptance="strict")` and
+`MetricCutoffV2(question_id, metric, cutoff)`. Call `await client.decide(definition, value, policy)`
+and `await client.flush()`. Client defaults use `deadline_ms`; per-call `deadline_ms=None` disables
+it, while omission inherits it. TypeScript uses the equivalent `deadlineMs: null` override.
+
+`binary_margin_v1` is the named, rounded binary margin already carried by decoded binary answers;
+`native_confidence` consumes native choice/ordinal confidence. A metric configured for the wrong
+question kind, an unknown metric, duplicate rules or a nonfinite/out-of-range cutoff rejects before
+I/O. Equality passes (`value >= cutoff`). Null/absent cutoffs preserve pass-through behavior.
+Unavailable metrics fail a real cutoff while retaining null; no alternative metric or guessed zero
+is substituted. Native confidence is not silently replaced by the top-option probability. These
+values are not calibrated probabilities of correctness and do not authorize calibration/fitting.
+
+Each native reply is validated completely before quality reduction. Failed cutoffs become existing
+quality abstentions with their answer evidence intact. Strict requires all questions answered;
+partial accepts at least one, retaining refused/abstained siblings. A strict refusal can advance only
+when the caller explicitly configures `acceptance_failed`; it is never a technical outage. There is
+one send per compatible tier, no sleep or same-tier retry, and no merging of answers across tiers.
+
+V2-only `AttemptV2` adds `acceptance_failed` and `skipped_unsupported`, optional portable errors,
+metric assessments, full decoded projections and selected capability references. Earlier useful
+siblings remain in those projections after later failure or success. The final envelope's fallback
+reason can be `acceptance_failed` or `unsupported`; the V1 error/retry registry is unchanged. Exhausted
+quality fallback returns `acceptance_failed` with a rejected envelope; exhausted configured technical
+failures return `all_tiers_failed` and retain attempt evidence. A later non-fallback error stops with
+its own category, even if an earlier quality rejection occurred. No compatible tier is a definition
+failure. The reader validates new evidence shapes and arithmetic, not historical execution truth.
+
+The shipped opt-in HTTP adapters have a distinct `sendCompiled` / `send_compiled` method. The V2
+client requires it, sends the compiled URL/body/feature headers and decodes the same RequestV2;
+a legacy-only adapter is rejected. Compiled sends disable redirects, retain transport-owned auth
+headers, and reuse conservative transport classification. Custom adapters remain caller-owned code.
+Caller cancellation stops advancement and retains a started cancelled attempt when it returns a
+result; Python task cancellation propagates. Once the total timer expires, later eligible tiers
+record timeout without network calls. `onSettled` / `on_settled` runs once for a returned result in a
+frozen `SettledV2`; `flush()` joins asynchronous hooks and hook-error handling is isolated.
+
+`captureRaw` retains the final validated native JSON; earlier attempts retain normalized projections,
+not additional raw transcripts. Safe defaults do not serialize original transport exception objects;
+custom adapter error messages are caller-controlled. A transfer failure cannot establish that a
+provider did no work or billed nothing. The V2 execution contract hash now includes declared
+descriptor/adapter/behavior/callback identity alongside ordered schema/definition and routing policy.
+See [identity and migration limits](IDENTITY.md): it is not a serving revision, account-access or
+semantic attestation. No live verification or release is implied.

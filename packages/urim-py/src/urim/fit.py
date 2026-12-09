@@ -15,7 +15,9 @@ from .boundary import to_json
 from .canonical import canonicalize, sha256
 from .client import _iso, _now_ms, create_client
 from .emit import emit
+from .errors import UrimError
 from .fit_math import CutoffFit, Scored, accuracy, brier, fit_cutoff, flip_rate, percentile, stdev
+from .lock import descriptor_hash_for
 from .testing import Adapter
 from .types import ABSENT, ContractRef, Definition, EvalProvenance, Lock, LockTier, PriceTable
 
@@ -231,6 +233,7 @@ async def run_fit(
     estimate = estimate_fit_cost(d, len(cases), repeat, prices)
     if not yes:
         return NeedsConfirmation(estimate)
+    pins = tuple(LockTier(t.id, descriptor_hash_for(t)) for t in d.tiers)
     clock = now or _now_ms
     client = create_client(adapters=adapters, prices=prices, now=clock)
     tiers: dict[str, TierReport] = {}
@@ -245,7 +248,9 @@ async def run_fit(
     lock = Lock(
         ContractRef(d.contract, emit(d).hash),
         MappingProxyType({k: MappingProxyType(v) for k, v in cuts.items()}),
-        tiers=tuple(LockTier(t.id, None) for t in d.tiers),  # TODO(vendor-fact): provider descriptor hash
+        tiers=pins,
         eval=EvalProvenance(set_hash=set_hash, n=len(cases), repeat=repeat, at=_iso(clock()), objectives_met=True),
     )
+    if any(pin.descriptor_hash != descriptor_hash_for(tier) for pin, tier in zip(pins, d.tiers, strict=True)):
+        raise UrimError("lock_violation", "descriptor changed during fit")
     return FitOk(lock, report, estimate, set_hash)

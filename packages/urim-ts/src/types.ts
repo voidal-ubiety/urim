@@ -54,6 +54,7 @@ export type PriceTable = {
     readonly currency: string; readonly source?: string | null;
   }>>;
 };
+/** Legacy per-attempt estimated cap; not a total bill guarantee. */
 export type Budget = { readonly maxCost: number; readonly currency: string };
 
 /** per_call: flat price-table row. estimated_pre_call: estimateInputTokens(request) x dated token price. null: unknown. */

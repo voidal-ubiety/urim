@@ -1,0 +1,14 @@
+[
+  {"rate": 499, "firstReply": 200, "ruleId": null, "order": ["jev"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 500, "firstReply": 200, "ruleId": "highVolume", "order": ["economy"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 612, "firstReply": 200, "ruleId": "highVolume", "order": ["economy"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 499, "firstReply": 529, "ruleId": null, "order": ["jev", "openai"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 612, "firstReply": 529, "ruleId": "highVolume", "order": ["economy", "openai"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 499, "firstReply": 401, "ruleId": null, "order": ["jev"], "error": "auth", "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": null, "firstReply": 200, "ruleId": null, "order": ["jev"], "error": null, "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 612, "firstReply": 529, "secondReply": 529, "ruleId": "highVolume", "order": ["economy", "openai"], "error": "all_tiers_failed", "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": "500", "firstReply": 200, "ruleId": null, "order": [], "error": "invalid_input", "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 499, "firstReply": 200, "cancelled": true, "ruleId": null, "order": [], "error": "cancelled", "lockHash": "sha256:290e0e1fe7184a2055f3cebf9fe24a836e035d6c0ffafe88c987bccce5145cf3"},
+  {"rate": 612, "firstReply": 200, "ruleId": "highVolume", "ineligible": ["economy"], "order": ["jev"], "error": null, "lockHash": "sha256:ec453f22645b6abca8418307880b1043430137b7c7ad6d7b91772ccef103517e"},
+  {"rate": 612, "firstReply": 200, "ruleId": "highVolume", "ineligible": ["economy", "jev"], "order": [], "error": "invalid_definition", "lockHash": "sha256:8a188233e037508456f5ec74005c2b9820ea43536767dc216cc446d0f86aa054"}
+]

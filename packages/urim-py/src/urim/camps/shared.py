@@ -49,7 +49,10 @@ Decoded = DecodedOk | DecodedFail
 def num(v: Any) -> float | int | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    return v if math.isfinite(v) else None
+    try:
+        return v if math.isfinite(v) else None
+    except OverflowError:
+        return None
 
 
 def vendor_confidence(a: Mapping[str, Any], unavailable_sentinel: bool) -> float | int | None:

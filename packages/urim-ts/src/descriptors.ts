@@ -49,7 +49,57 @@ export const GENERIC_ERRORS: ErrorMap = {
 
 const bearer = (env: string): AuthSpec => ({ header: "authorization", scheme: "Bearer", env });
 
+/** Built-in identities. Model and endpoint support comes from a scoped capability profile. */
+export const Provider = Object.freeze({
+  TypeSafe: "typesafe",
+  OpenAI: "openai",
+  LiquidAI: "liquid",
+  Google: "google",
+  AWS: "aws",
+  Cloudflare: "cloudflare",
+  Perplexity: "perplexity",
+  Microsoft: "microsoft",
+} as const);
+
+export const ORDERED_HTTP_PROVIDERS = Object.freeze([
+  Provider.TypeSafe, Provider.OpenAI, Provider.LiquidAI, Provider.Perplexity,
+] as const);
+
+export const GEMINI_DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
+export const GEMINI_DECISIONS_MODEL = "gemini-decision-1";
+export const GEMINI_DECISIONS_API_VERSION = "v1beta";
+export const isGeminiDecisionsScope = (provider: string, model: string, url: string, version: string | null): boolean =>
+  provider === Provider.Google && model === GEMINI_DECISIONS_MODEL
+  && url === GEMINI_DECISIONS_ENDPOINT && version === GEMINI_DECISIONS_API_VERSION;
+
+export const CLOUDFLARE_CLEF_FLASH_MODEL = "clef-flash";
+const cloudflareAccountPrefix = "https://api.cloudflare.com/client/v4/accounts/";
+export const cloudflareClefEndpoint = (accountId: string): string | null =>
+  typeof accountId === "string" && accountId.length === 32 && !/[^a-f0-9]/.test(accountId)
+    ? `${cloudflareAccountPrefix}${accountId}/ai/run/@cf/cloudflare/${CLOUDFLARE_CLEF_FLASH_MODEL}` : null;
+
+export const isCloudflareClefScope = (provider: string, model: string, url: string, version: string | null): boolean =>
+  provider === Provider.Cloudflare && model === CLOUDFLARE_CLEF_FLASH_MODEL && version === "v4"
+  && cloudflareClefEndpoint(url.slice(cloudflareAccountPrefix.length, cloudflareAccountPrefix.length + 32)) === url;
+
+export const MICROSOFT_DECISIONS_PATH = "/providers/microsoft/v1/systemone";
+export const MICROSOFT_DECISIONS_MODEL = "microsoft-decision-1.1";
+const foundryResource = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com\/?$/;
+export const microsoftDecisionsEndpoint = (resource: string): string | null =>
+  typeof resource === "string" && foundryResource.exec(resource)?.[0] === resource
+    ? resource.replace(/\/$/, "") + MICROSOFT_DECISIONS_PATH : null;
+export const isMicrosoftDecisionsScope = (provider: string, url: string, version: string | null): boolean =>
+  provider === Provider.Microsoft && version === "v1" && url.endsWith(MICROSOFT_DECISIONS_PATH)
+  && microsoftDecisionsEndpoint(url.slice(0, -MICROSOFT_DECISIONS_PATH.length)) === url;
+
 export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
+  google: {
+    provider: "google", camp: "systemone", url: GEMINI_DECISIONS_ENDPOINT,
+    auth: [{header: "x-goog-api-key", scheme: null, env: "GOOGLE_API_KEY"}], modelNaming: "registry", models: {},
+    servedModelHeader: null, requestIdHeader: null,
+    errors: { ...GENERIC_ERRORS, byStatus: { ...GENERIC_ERRORS.byStatus, 413: "limit_exceeded" } },
+    sources: ["https://aistudio.google.com/api-reference/decisions/create-decision", "https://aistudio.google.com/docs/api-key"],
+  },
   typesafe: {
     provider: "typesafe", camp: "systemone", url: "https://api.typesafe.ai/v1/systemone",
     auth: [bearer("TYPESAFE_API_KEY")], modelNaming: "registry",
@@ -107,8 +157,9 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
     provider: "perplexity", camp: "systemone", url: "https://api.perplexity.ai/v1/decisions", // systemone BODY
     auth: [bearer("PERPLEXITY_API_KEY")], modelNaming: "registry",
     models: {
-      "pplx-decider-latest": { wire: "pplx-decider-latest", answeredAs: ["pplx-decider-v1.2"] },
-      "pplx-decider-flash-latest": { wire: "pplx-decider-flash-latest", answeredAs: ["pplx-decider-flash-v1.2"] },
+      // Perplexity documents alias echoes. Keep v1.2 replies covered by the legacy alias checks.
+      "pplx-decider-latest": { wire: "pplx-decider-latest", answeredAs: ["pplx-decider-latest", "pplx-decider-v1.3", "pplx-decider-v1.2"] },
+      "pplx-decider-flash-latest": { wire: "pplx-decider-flash-latest", answeredAs: ["pplx-decider-flash-latest", "pplx-decider-flash-v1.3", "pplx-decider-flash-v1.2"] },
     },
     servedModelHeader: null, requestIdHeader: "x-request-id", // P1 (absent on 401/404)
     errors: GENERIC_ERRORS, // P1: branch on HTTP status, not code; quota vs rate TODO(vendor-fact)
@@ -122,6 +173,12 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
     errors: { byStatus: { ...GENERIC_ERRORS.byStatus, 402: "quota_exceeded", 425: "provider_unavailable" },
       byCode: [], retryHeaders: ["retry-after", "x-should-retry"] }, // F1
     sources: ["https://docs.fastino.ai/openapi.json", "https://docs.fastino.ai/inference/systemone.md"],
+  },
+  aws: {
+    provider: "aws", camp: "systemone",
+    url: "https://runtime.sagemaker.{region}.amazonaws.com/endpoints/{endpoint}/invocations",
+    auth: [], modelNaming: "deployment", models: {}, servedModelHeader: null, requestIdHeader: "x-amzn-requestid",
+    errors: GENERIC_ERRORS, sources: ["https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html"],
   },
   inception: {
     provider: "inception", camp: "systemone", url: "https://api.inceptionlabs.ai/v1/decisions", // systemone BODY

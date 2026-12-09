@@ -1,0 +1,3849 @@
+{
+  "profile": "urim/poc-1",
+  "evidenceKind": "synthetic",
+  "oracle": "hand_authored_expected_values",
+  "cases": [
+    {
+      "id": "systemone_binary_request",
+      "sources": [
+        "systemone_api"
+      ],
+      "rationale": "Self-contained binary instructions map directly; no custom criteria are silently omitted.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/systemone",
+          "body": {
+            "model": "fixture-model",
+            "state": {
+              "text": "Please review this sample."
+            },
+            "questions": {
+              "flag": {
+                "type": "noul",
+                "instructions": "Does the sample contain an urgent request?"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "decisions_binary_request",
+      "sources": [
+        "decisions_api"
+      ],
+      "rationale": "The JSON-object state uses an input_json message and preserves the explicit question name.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/decisions",
+          "body": {
+            "model": "fixture-model",
+            "input": [
+              {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_json",
+                    "data": {
+                      "text": "Please review this sample."
+                    }
+                  }
+                ]
+              }
+            ],
+            "questions": [
+              {
+                "name": "flag",
+                "type": "predicate",
+                "instructions": "Does the sample contain an urgent request?"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "systemone_custom_criteria",
+      "sources": [
+        "systemone_api"
+      ],
+      "rationale": "The native criteria object carries both supplied descriptions without a hidden prompt rewrite.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": {
+              "yes": "An actionable emergency",
+              "no": "A routine request"
+            }
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/systemone",
+          "body": {
+            "model": "fixture-model",
+            "state": {
+              "text": "Please review this sample."
+            },
+            "questions": {
+              "flag": {
+                "type": "noul",
+                "instructions": "Does the sample contain an urgent request?",
+                "criteria": {
+                  "true": "An actionable emergency",
+                  "false": "A routine request"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "systemone_choice_request",
+      "sources": [
+        "systemone_api"
+      ],
+      "rationale": "String identifiers remain strings even when their spelling resembles Boolean literals.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/systemone",
+          "body": {
+            "model": "fixture-model",
+            "state": {
+              "text": "Please review this sample."
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Select a route.",
+                "criteria": {
+                  "false": "Ordinary queue",
+                  "true": "Urgent queue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "decisions_ordinal_request",
+      "sources": [
+        "decisions_api"
+      ],
+      "rationale": "Ordered levels carry caller labels and descriptions; a numeric score is not a selected label.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/decisions",
+          "body": {
+            "model": "fixture-model",
+            "input": [
+              {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_json",
+                    "data": {
+                      "text": "Please review this sample."
+                    }
+                  }
+                ]
+              }
+            ],
+            "questions": [
+              {
+                "name": "level",
+                "type": "score",
+                "instructions": "Rate urgency.",
+                "levels": [
+                  {
+                    "label": "low",
+                    "description": "Can wait"
+                  },
+                  {
+                    "label": "mid",
+                    "description": "Soon"
+                  },
+                  {
+                    "label": "high",
+                    "description": "Now"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "binary_tie",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "At p=0.5 the deterministic display label is yes, while the derived margin is exactly zero; this is not automatic policy acceptance.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "flag": {
+              "type": "noul",
+              "noul": 0.5
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.5,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "binary_lower",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "A supplied probability zero is a valid known value, not missing confidence.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0,
+                "selectedOptionId": "no",
+                "confidence": {
+                  "value": 1,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "binary_upper",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The upper probability boundary is valid and produces a derived margin of one.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "flag": {
+              "type": "noul",
+              "noul": 1
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 1,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 1,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "string_choice",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The native string choice and confidence survive; distribution entries follow declared option order.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.2,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "true",
+                "selectedOptionId": "true",
+                "confidence": {
+                  "value": 0.6,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.6
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.2
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.8
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "ordinal_expectation",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The expected index is 0*0.1+1*0.1+2*0.8=1.7; the selected modal level is high at index 2.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "level": {
+              "type": "score",
+              "score": 1.7,
+              "confidence": 0.55,
+              "legend": {
+                "0": "Can wait",
+                "1": "Soon",
+                "2": "Now"
+              },
+              "probabilities": {
+                "0": 0.1,
+                "1": 0.1,
+                "2": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "level",
+              "status": "answered",
+              "answer": {
+                "kind": "ordinal",
+                "nativeValue": 1.7,
+                "selectedOptionId": "high",
+                "confidence": {
+                  "value": 0.55,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.55
+                },
+                "distribution": [
+                  {
+                    "optionId": "low",
+                    "probability": 0.1
+                  },
+                  {
+                    "optionId": "mid",
+                    "probability": 0.1
+                  },
+                  {
+                    "optionId": "high",
+                    "probability": 0.8
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "integer_order",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Explicit level order is 10,2,1, not numeric/lexical key order; map native positions and labels before calculating the mean.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "10",
+                "description": "First"
+              },
+              {
+                "id": "2",
+                "description": "Second"
+              },
+              {
+                "id": "1",
+                "description": "Third"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "level",
+              "type": "score",
+              "score": 0.7,
+              "confidence": 0.42,
+              "probabilities": [
+                {
+                  "label": "1",
+                  "value": 2,
+                  "probability": 0.3
+                },
+                {
+                  "label": "10",
+                  "value": 0,
+                  "probability": 0.6
+                },
+                {
+                  "label": "2",
+                  "value": 1,
+                  "probability": 0.1
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "level",
+              "status": "answered",
+              "answer": {
+                "kind": "ordinal",
+                "nativeValue": 0.7,
+                "selectedOptionId": "10",
+                "confidence": {
+                  "value": 0.42,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.42
+                },
+                "distribution": [
+                  {
+                    "optionId": "10",
+                    "probability": 0.6
+                  },
+                  {
+                    "optionId": "2",
+                    "probability": 0.1
+                  },
+                  {
+                    "optionId": "1",
+                    "probability": 0.3
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "ordinal_tie",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Equal modal probabilities choose the first declared level; the expectation remains one, not the selected index zero.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "level",
+              "type": "score",
+              "score": 1,
+              "confidence": 0,
+              "probabilities": [
+                {
+                  "label": "low",
+                  "value": 0,
+                  "probability": 0.5
+                },
+                {
+                  "label": "mid",
+                  "value": 1,
+                  "probability": 0
+                },
+                {
+                  "label": "high",
+                  "value": 2,
+                  "probability": 0.5
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "level",
+              "status": "answered",
+              "answer": {
+                "kind": "ordinal",
+                "nativeValue": 1,
+                "selectedOptionId": "low",
+                "confidence": {
+                  "value": 0,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0
+                },
+                "distribution": [
+                  {
+                    "optionId": "low",
+                    "probability": 0.5
+                  },
+                  {
+                    "optionId": "mid",
+                    "probability": 0
+                  },
+                  {
+                    "optionId": "high",
+                    "probability": 0.5
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "partial_refusal",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Preserve the valid sibling and a reason-unknown per-question refusal; acceptance depends on the explicit batch policy.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          },
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "partial",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.8
+            },
+            {
+              "name": "route",
+              "type": "refusal"
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "partial",
+            "status": "partial"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.8,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.6,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            },
+            {
+              "id": "route",
+              "status": "refused",
+              "reason": null
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "strict_refusal",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Preserve the valid sibling and a reason-unknown per-question refusal; acceptance depends on the explicit batch policy.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          },
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.8
+            },
+            {
+              "name": "route",
+              "type": "refusal"
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "rejected"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.8,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.6,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            },
+            {
+              "id": "route",
+              "status": "refused",
+              "reason": null
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "all_refused",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Partial mode never turns a batch with no accepted answer into success.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "partial",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "route",
+              "type": "refusal"
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "partial",
+            "status": "rejected"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "refused",
+              "reason": null
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "policy_abstention",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "An explicit post-normalization policy rejects this answer; preserve its data without labelling the event a provider refusal.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "partial",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.5
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "partial",
+            "status": "rejected"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "abstained",
+              "reason": "quality_threshold",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.5,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      },
+      "policyRejectedIds": [
+        "flag"
+      ]
+    },
+    {
+      "id": "raw_off",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Raw capture changes only raw-body retention; it cannot change the normalized answer, metrics or model provenance.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.2,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "true",
+                "selectedOptionId": "true",
+                "confidence": {
+                  "value": 0.6,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.6
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.2
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.8
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "raw_on",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Raw capture changes only raw-body retention; it cannot change the normalized answer, metrics or model provenance.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": true
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.2,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "true",
+                "selectedOptionId": "true",
+                "confidence": {
+                  "value": 0.6,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.6
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.2
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.8
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        },
+        "raw": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.2,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "conditional_unavailable",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Only a separately documented endpoint/model sentinel can make zero plus an empty distribution mean unavailable metrics; no mode is invented.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "level": {
+              "type": "score",
+              "score": 1.7,
+              "confidence": 0,
+              "legend": {
+                "0": "Can wait",
+                "1": "Soon",
+                "2": "Now"
+              },
+              "probabilities": {}
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "level",
+              "status": "answered",
+              "answer": {
+                "kind": "ordinal",
+                "nativeValue": 1.7,
+                "selectedOptionId": null,
+                "confidence": {
+                  "value": null,
+                  "source": null,
+                  "formula": null,
+                  "nativeValue": 0
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      },
+      "condition": "Synthetic extension profile only: requires scoped evidence declaring confidence=0 plus an empty distribution unavailable. Disabled for the two default documented profiles."
+    },
+    {
+      "id": "probability_above_one",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A finite value above one is not a probability and cannot become a normalized answer.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "probability_range"
+      },
+      "witness": {
+        "rule": "unit_interval",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "flag",
+          "noul"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "flag": {
+              "type": "noul",
+              "noul": 1.5
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "probability_negative",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "The lower boundary rejects a negative number without clipping it to zero.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "probability_range"
+      },
+      "witness": {
+        "rule": "unit_interval",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "probability"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": -0.1
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong_answer_kind",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A plausible yes label does not authorize substituting a choice for a requested probability.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "answer_kind"
+      },
+      "witness": {
+        "rule": "kind",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "flag",
+          "type"
+        ],
+        "expected": "noul"
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "flag": {
+              "type": "choice",
+              "choice": "yes",
+              "confidence": 1,
+              "probabilities": {
+                "yes": 1,
+                "no": 0
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "duplicate_answers",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Duplicate answer IDs are ambiguous; neither first-wins nor last-wins is a valid correlation policy.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "duplicate_answer_id"
+      },
+      "witness": {
+        "rule": "duplicate_names",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.1
+            },
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.9
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "typed_option",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Boolean false is a native type distinct from the supplied string ID false; do not stringify it.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "option_type"
+      },
+      "witness": {
+        "rule": "string_id",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "choice"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "route",
+              "type": "choice",
+              "choice": false,
+              "confidence": 1,
+              "probabilities": [
+                {
+                  "value": false,
+                  "probability": 1
+                },
+                {
+                  "value": "true",
+                  "probability": 0
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "unknown_choice",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A returned choice must belong to the original option set, even with a high native confidence.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "option_membership"
+      },
+      "witness": {
+        "rule": "unknown_id",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "route",
+          "choice"
+        ],
+        "expected": [
+          "false",
+          "true"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "other",
+              "confidence": 1,
+              "probabilities": {
+                "false": 0,
+                "true": 1
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "missing_distribution",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The default documented profile requires this distribution; absence is an error, never fabricated zero probabilities.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "missing_distribution"
+      },
+      "witness": {
+        "rule": "missing_field",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "route"
+        ],
+        "expected": "probabilities"
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "missing_confidence",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "The current native choice profile requires confidence; do not repair an omitted field by inventing a number.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "missing_confidence"
+      },
+      "witness": {
+        "rule": "missing_field",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0"
+        ],
+        "expected": "confidence"
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "route",
+              "type": "choice",
+              "choice": "true",
+              "probabilities": [
+                {
+                  "value": "false",
+                  "probability": 0.2
+                },
+                {
+                  "value": "true",
+                  "probability": 0.8
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "incomplete_distribution",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A distribution must cover the complete declared option set, not just the winning label.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "distribution_membership"
+      },
+      "witness": {
+        "rule": "distribution_keys",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "route",
+          "probabilities"
+        ],
+        "expected": [
+          "false",
+          "true"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "true": 1
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "distribution_not_normalized",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Do not renormalize arbitrary scores into a probability distribution; their sum is outside the declared tolerance.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "distribution_sum"
+      },
+      "witness": {
+        "rule": "distribution_sum",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "route",
+          "probabilities"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.4,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "score_out_of_range",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The expected zero-based score lies within the declared rubric; 999 cannot be silently replaced with its modal label.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "score_range"
+      },
+      "witness": {
+        "rule": "score_range",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "level",
+          "score"
+        ],
+        "expected": 2
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "level": {
+              "type": "score",
+              "score": 999,
+              "confidence": 0.55,
+              "legend": {
+                "0": "Can wait",
+                "1": "Soon",
+                "2": "Now"
+              },
+              "probabilities": {
+                "0": 0.1,
+                "1": 0.1,
+                "2": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "missing_answer",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A missing question is a malformed response, not a documented refusal or a default negative answer.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "answer_completeness"
+      },
+      "witness": {
+        "rule": "distribution_keys",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers"
+        ],
+        "expected": [
+          "flag"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {},
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "unknown_answer",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Unknown names are rejected before missing-answer checks; positional fallback cannot repair a named mismatch.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "unknown_answer_id"
+      },
+      "witness": {
+        "rule": "unknown_id",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "name"
+        ],
+        "expected": [
+          "flag"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "other",
+              "type": "predicate",
+              "probability": 0.8
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "missing_name",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "The portable request always names its questions; a null name cannot silently trigger positional correlation.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "missing_answer_name"
+      },
+      "witness": {
+        "rule": "kind",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "name"
+        ],
+        "expected": "flag"
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": null,
+              "type": "predicate",
+              "probability": 0.8
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "unsupported_criteria",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Separate yes/no criteria have no dedicated native predicate field; reject before I/O until a reviewed explicit adaptation exists.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": {
+              "yes": "An actionable emergency",
+              "no": "A routine request"
+            }
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "invalid_definition",
+        "reason": "unsupported_criteria"
+      },
+      "witness": {
+        "rule": "criteria",
+        "path": [
+          "request",
+          "questions",
+          "0",
+          "criteria"
+        ]
+      }
+    },
+    {
+      "id": "unsupported_question",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "The portable POC excludes image/box and extension question types; model-specific support is not universal support.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "location",
+            "kind": "box",
+            "instructions": "Locate a region."
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "invalid_definition",
+        "reason": "unsupported_capability"
+      },
+      "witness": {
+        "rule": "unsupported",
+        "path": [
+          "request",
+          "questions",
+          "0",
+          "kind"
+        ]
+      }
+    },
+    {
+      "id": "unsupported_option_type",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "A Boolean option may be supported natively but lies outside the common string-ID profile; reject rather than coerce.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": false,
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "invalid_definition",
+        "reason": "option_type"
+      },
+      "witness": {
+        "rule": "string_id",
+        "path": [
+          "request",
+          "questions",
+          "0",
+          "options",
+          "0",
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "unsafe_state_integer",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Integers outside the shared exact IEEE-754 range are rejected instead of rounded differently across languages.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "n": 9007199254740992
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "invalid_definition",
+        "reason": "unsafe_integer"
+      },
+      "witness": {
+        "rule": "safe_integer",
+        "path": [
+          "request",
+          "state",
+          "n"
+        ]
+      }
+    },
+    {
+      "id": "non_json_number",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "NaN is not a JSON number; the transport parsing boundary must reject it before normalization.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "invalid_json"
+      },
+      "witness": {
+        "rule": "json",
+        "path": [
+          "nativeReply",
+          "bodyText"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "bodyText": "{\"answers\":[{\"name\":\"flag\",\"type\":\"predicate\",\"probability\":NaN}]}"
+      }
+    },
+    {
+      "id": "reserved_looking_id",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "Opaque question names require own-key correlation; prototype-looking spelling is not permission to read an inherited property.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "__proto__",
+            "kind": "binary",
+            "instructions": "Is the sample flagged?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "__proto__": {
+              "type": "noul",
+              "noul": 0.7
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "__proto__",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.7,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.4,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "native_zero_confidence",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A full supplied distribution with native confidence zero is known uncertainty, not an unavailable sentinel.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "false",
+              "confidence": 0,
+              "probabilities": {
+                "false": 0.5,
+                "true": 0.5
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "false",
+                "selectedOptionId": "false",
+                "confidence": {
+                  "value": 0,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.5
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.5
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "within_sum_tolerance",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A complete vector inside the explicit sum tolerance is preserved byte-for-value; no silent renormalization changes its entries.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "true",
+              "confidence": 8e-07,
+              "probabilities": {
+                "false": 0.5,
+                "true": 0.5000004
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "true",
+                "selectedOptionId": "true",
+                "confidence": {
+                  "value": 8e-07,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 8e-07
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.5
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.5000004
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "alias_identity",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Echoing a requested alias and supplying a local tier version label does not establish an immutable served model revision.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-alias",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-alias",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.75
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.75,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.5,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-alias",
+            "returned": "fixture-alias",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      },
+      "configuredTierVersion": "fixture-version"
+    },
+    {
+      "id": "reordered_named_answers",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Robustness variant: correlate unique explicit names and emit request order; this does not claim the provider documents reordered answers.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          },
+          {
+            "id": "other",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "other",
+              "type": "predicate",
+              "probability": 0.1
+            },
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.9
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.9,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.8,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            },
+            {
+              "id": "other",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.1,
+                "selectedOptionId": "no",
+                "confidence": {
+                  "value": 0.8,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "probability_boolean",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Python Boolean subclasses integer, but a Boolean probability is not a JSON numeric probability in either port.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "probability_type"
+      },
+      "witness": {
+        "rule": "unit_interval",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "probability"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": true
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "score_expectation_mismatch",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "A finite in-range score still violates the profile if it contradicts the complete supplied distribution beyond the declared expectation tolerance.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "score_expectation"
+      },
+      "witness": {
+        "rule": "score_mean",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "level"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "level": {
+              "type": "score",
+              "score": 0.8,
+              "confidence": 0.55,
+              "legend": {
+                "0": "Can wait",
+                "1": "Soon",
+                "2": "Now"
+              },
+              "probabilities": {
+                "0": 0.1,
+                "1": 0.1,
+                "2": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "systemone_ordinal_request",
+      "sources": [
+        "systemone_api"
+      ],
+      "rationale": "The rubric stays in declaration order; System One uses description positions as zero-based score levels.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "level",
+            "kind": "ordinal",
+            "instructions": "Rate urgency.",
+            "levels": [
+              {
+                "id": "low",
+                "description": "Can wait"
+              },
+              {
+                "id": "mid",
+                "description": "Soon"
+              },
+              {
+                "id": "high",
+                "description": "Now"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/systemone",
+          "body": {
+            "model": "fixture-model",
+            "state": {
+              "text": "Please review this sample."
+            },
+            "questions": {
+              "level": {
+                "type": "score",
+                "instructions": "Rate urgency.",
+                "criteria": [
+                  "Can wait",
+                  "Soon",
+                  "Now"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "decisions_choice_request",
+      "sources": [
+        "decisions_api"
+      ],
+      "rationale": "Typed string choice values and their descriptions are carried together, not coerced into Boolean values.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "request",
+        "wire": {
+          "path": "/v1/decisions",
+          "body": {
+            "model": "fixture-model",
+            "input": [
+              {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_json",
+                    "data": {
+                      "text": "Please review this sample."
+                    }
+                  }
+                ]
+              }
+            ],
+            "questions": [
+              {
+                "name": "route",
+                "type": "choice",
+                "instructions": "Select a route.",
+                "choices": [
+                  {
+                    "value": "false",
+                    "description": "Ordinary queue"
+                  },
+                  {
+                    "value": "true",
+                    "description": "Urgent queue"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "decisions_choice",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Correlate native probability entries by typed choice value; keep opaque native confidence without substituting another formula.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "route",
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.17,
+              "probabilities": [
+                {
+                  "value": "true",
+                  "probability": 0.6
+                },
+                {
+                  "value": "false",
+                  "probability": 0.4
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "route",
+              "status": "answered",
+              "answer": {
+                "kind": "choice",
+                "nativeValue": "true",
+                "selectedOptionId": "true",
+                "confidence": {
+                  "value": 0.17,
+                  "source": "native",
+                  "formula": "provider_unspecified",
+                  "nativeValue": 0.17
+                },
+                "distribution": [
+                  {
+                    "optionId": "false",
+                    "probability": 0.4
+                  },
+                  {
+                    "optionId": "true",
+                    "probability": 0.6
+                  }
+                ]
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "binary_round_half_up",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "The exact binary fraction produces margin0.0001220703125; rounding to12 decimals is half-up, not Python bankers rounding.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "flag",
+            "kind": "binary",
+            "instructions": "Does the sample contain an urgent request?",
+            "criteria": null
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "flag",
+              "type": "predicate",
+              "probability": 0.50006103515625
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "kind": "result",
+        "projection": {
+          "acceptance": {
+            "mode": "strict",
+            "status": "accepted"
+          },
+          "outcomes": [
+            {
+              "id": "flag",
+              "status": "answered",
+              "answer": {
+                "kind": "binary",
+                "nativeValue": 0.50006103515625,
+                "selectedOptionId": "yes",
+                "confidence": {
+                  "value": 0.000122070313,
+                  "source": "urim_derived",
+                  "formula": "binary_margin_v1",
+                  "nativeValue": null
+                },
+                "distribution": null
+              }
+            }
+          ],
+          "modelIdentity": {
+            "requested": "fixture-model",
+            "returned": "fixture-model",
+            "resolved": null
+          },
+          "usage": {
+            "inputTokens": 5,
+            "outputTokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "negative_distribution_probability",
+      "sources": [
+        "decisions_api",
+        "urim_policy"
+      ],
+      "rationale": "Even when entries sum to one, each individual probability must be in range; sum-only validation is insufficient.",
+      "request": {
+        "family": "decisions",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "probability_range"
+      },
+      "witness": {
+        "rule": "unit_interval",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "0",
+          "probabilities",
+          "0",
+          "probability"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": [
+            {
+              "name": "route",
+              "type": "choice",
+              "choice": "true",
+              "confidence": 0.6,
+              "probabilities": [
+                {
+                  "value": "false",
+                  "probability": -0.1
+                },
+                {
+                  "value": "true",
+                  "probability": 1.1
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "systemone_nonmodal_choice",
+      "sources": [
+        "systemone_api",
+        "urim_policy"
+      ],
+      "rationale": "This endpoint profile documents modal choice selection; reject a supplied selection contradicted by its own distribution.",
+      "request": {
+        "family": "systemone",
+        "model": "fixture-model",
+        "state": {
+          "text": "Please review this sample."
+        },
+        "questions": [
+          {
+            "id": "route",
+            "kind": "choice",
+            "instructions": "Select a route.",
+            "options": [
+              {
+                "id": "false",
+                "description": "Ordinary queue"
+              },
+              {
+                "id": "true",
+                "description": "Urgent queue"
+              }
+            ]
+          }
+        ],
+        "acceptance": "strict",
+        "captureRaw": false
+      },
+      "expected": {
+        "kind": "error",
+        "type": "nonconformant_response",
+        "reason": "choice_not_mode"
+      },
+      "witness": {
+        "rule": "selected_mode",
+        "path": [
+          "nativeReply",
+          "body",
+          "answers",
+          "route"
+        ]
+      },
+      "nativeReply": {
+        "status": 200,
+        "body": {
+          "model": "fixture-model",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "false",
+              "confidence": 0.6,
+              "probabilities": {
+                "false": 0.2,
+                "true": 0.8
+              }
+            }
+          },
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 0
+          }
+        }
+      }
+    }
+  ]
+}

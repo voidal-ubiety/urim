@@ -1,3 +1,5 @@
+import {identityFixture} from "./identity-fixture.ts";
+import {createClientV2, createExecutionLock, serializeExecutionLock} from "../src/index.ts";
 // Generates packages/shared-fixtures/*.vectors.json from the TS reference implementation.
 // Run: node test/shared-fixtures.gen.ts   (shared-fixtures.test.ts fails if the files are stale)
 import { readFileSync, writeFileSync } from "node:fs";
@@ -24,12 +26,12 @@ export const canonicalVectors = () => inputs.map(({ name, value }) => {
 const sevProbs = [{ value: 0, label: "low", probability: 0.1 }, { value: 1, label: "mid", probability: 0.2 }, { value: 2, label: "high", probability: 0.7 }];
 const cases: { name: string; def: "triage" | "severity"; tier: "JEV" | "OPENAI"; status?: number; headers?: Record<string, string>; body: unknown }[] = [
   { name: "systemone triage ok", def: "triage", tier: "JEV", body: triageOk() },
-  { name: "systemone tie 0.5", def: "triage", tier: "JEV", body: s1Body({ page: s1Noul(0.5), team: s1Choice("data", 0.4, { data: 0.9 }) }) },
+  { name: "systemone tie 0.5", def: "triage", tier: "JEV", body: s1Body({ page: s1Noul(0.5), team: s1Choice("data", 0.4, { billing: 0, platform: 0, identity: 0.1, data: 0.9 }) }) },
   { name: "systemone label outside", def: "triage", tier: "JEV", body: s1Body({ page: s1Noul(0.2), team: s1Choice("nope", 0.4, { data: 0.9 }) }) },
   { name: "systemone stray model", def: "triage", tier: "JEV", body: triageOk(0.9, "data", "jev-9") },
-  { name: "systemone score", def: "severity", tier: "JEV", body: s1Body({ sev: s1Score(1.6, 0.55, { "0": 0.1, "1": 0.2, "2": 0.7 }, { "0": "low", "1": "mid", "2": "high" }), page: s1Noul(0.05) }) },
+  { name: "systemone score", def: "severity", tier: "JEV", body: s1Body({ sev: s1Score(1.6, 0.55, { "0": 0.1, "1": 0.2, "2": 0.7 }, { "0": "l", "1": "m", "2": "h" }), page: s1Noul(0.05) }) },
   { name: "fake-systemone 529", def: "triage", tier: "JEV", status: 529, body: { error: { message: "overloaded" } } },
-  { name: "decisions ok", def: "severity", tier: "OPENAI", headers: { "X-Request-Id": "req_1" }, body: dBody([dScore("sev", 2, 0.7, sevProbs), dPredicate("page", 0.8)]) },
+  { name: "decisions ok", def: "severity", tier: "OPENAI", headers: { "X-Request-Id": "req_1" }, body: dBody([dScore("sev", 1.6, 0.7, sevProbs), dPredicate("page", 0.8)]) },
   { name: "decisions null names", def: "severity", tier: "OPENAI", body: dBody([dScore(null, 2, 0.7, sevProbs), dPredicate(null, 0.3)]) },
   { name: "decisions refusal", def: "severity", tier: "OPENAI", body: dBody([dRefusal("sev"), dPredicate("page", 0.8)]) },
   { name: "decisions boolean choice", def: "severity", tier: "OPENAI", body: dBody([dChoice("sev", true, 0.9, []), dPredicate("page", 0.8)]) },
@@ -124,7 +126,7 @@ type Scenario = { name: string; def: "triage" | "severity"; script: Record<strin
   deps?: { mode?: "prod"; budget?: { maxCost: number; currency: string }; prices?: boolean; raw?: boolean; lock?: boolean; deadlineMs?: number };
   opts?: { raw?: boolean; deadlineMs?: number | null; budget?: { maxCost: number; currency: string } } };
 const ok1 = () => ({ body: triageOk() });
-const sevOk = () => ({ body: s1Body({ sev: s1Score(1.6, 0.55, { "0": 0.1, "1": 0.2, "2": 0.7 }, { "0": "low", "1": "mid", "2": "high" }), page: s1Noul(0.05) }) });
+const sevOk = () => ({ body: s1Body({ sev: s1Score(1.6, 0.55, { "0": 0.1, "1": 0.2, "2": 0.7 }, { "0": "l", "1": "m", "2": "h" }), page: s1Noul(0.05) }) });
 const scenarios: Scenario[] = [
   { name: "primary ok", def: "triage", script: { [JEV.id]: [ok1()] }, input: { report: "x" }, deps: { prices: true } },
   { name: "failover provider_unavailable", def: "triage", script: { [JEV.id]: [{ fail: "provider_unavailable" }], [CLEF.id]: [ok1()] }, input: { report: "x" }, deps: { prices: true } },
@@ -250,9 +252,12 @@ const transportCases: { name: string; credential: string | null; fault: Fault; d
 ];
 const faultFetch = (f: Fault, calls: { n: number }): typeof fetch => (async (_url: unknown, init?: RequestInit) => {
   calls.n++;
-  if (f.kind === "throw") throw new TypeError("fetch failed", { cause: new Error(f.fault) });
+  if (f.kind === "throw") {
+    const code = { connect: "ECONNREFUSED", dns: "ENOTFOUND", tls: "CERT_HAS_EXPIRED" }[f.fault];
+    throw new TypeError("fetch failed", { cause: Object.assign(new Error(f.fault), { code }) });
+  }
   if (f.kind === "hang") return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
-  if (f.kind === "body_read") return new Response(new ReadableStream({ start(c) { c.error(new Error("reset")); } }), { status: 200 });
+  if (f.kind === "body_read") return new Response(new ReadableStream({ start(c) { c.error(new TypeError("terminated", { cause: Object.assign(new Error("reset"), { code: "UND_ERR_SOCKET" }) })); } }), { status: 200 });
   return new Response(f.bodyText, { status: f.status, headers: f.headers });
 }) as typeof fetch;
 const errJson = (e: unknown) => e instanceof UrimError ? { type: e.type, message: e.message, tier: e.tier ?? null } : { threw: true };
@@ -287,6 +292,8 @@ export const transportVectors = async () => {
 
 const write = (file: string, v: unknown) => writeFileSync(new URL(file, shared), JSON.stringify(v, null, 2) + "\n");
 if (process.argv[1]?.endsWith("shared-fixtures.gen.ts")) {
+  const identity = identityFixture(), emitted = createClientV2(identity.deps).emit(identity.definition,identity.policy);
+  write("identity.vectors.json", {json:emitted.json,hash:emitted.hash,lock:serializeExecutionLock(createExecutionLock(emitted))});
   write("canonical.vectors.json", canonicalVectors());
   write("codec.vectors.json", codecVectors());
   write("lock.vectors.json", lockVectors());

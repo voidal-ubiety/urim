@@ -18,6 +18,7 @@ from .shared import (
     to_answers,
     vendor_confidence,
 )
+from .validation import validate_native_answers
 
 PATH = "/v1/systemone"
 
@@ -61,11 +62,12 @@ def _decode_one(name: str, q: Question, a: Any, sentinel: bool) -> RawAnswer | N
 
 
 def decode(d: Definition, tier: Tier, body: Any, *, unavailable_sentinel: bool = False) -> Decoded:
-    if not isinstance(body, dict) or not isinstance(body.get("answers"), dict):
-        return nonconformant(tier, "response has no answers map")
+    answers, issue = validate_native_answers(d, body, "systemone", unavailable_sentinel=unavailable_sentinel)
+    if answers is None:
+        return nonconformant(tier, issue or "invalid native answers")
     raws = {}
     for name, q in d.questions.items():
-        raw = _decode_one(name, q, body["answers"].get(name), unavailable_sentinel)
+        raw = _decode_one(name, q, answers[name], unavailable_sentinel)
         if raw is not None:
             raws[name] = raw
     return to_answers(d, tier, raws, body)

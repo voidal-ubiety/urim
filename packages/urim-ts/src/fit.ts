@@ -1,3 +1,5 @@
+import { UrimError } from "./errors.ts";
+import { descriptorHashFor } from "./lock.ts";
 // A (thin) over C: `urim fit` runner. Calls each tier on a labelled eval set through createClient with the
 // adapters it is given (fakes only in this slice), then hands scored data to the pure math in fit-math.ts.
 import { canonicalize, sha256 } from "./canonical.ts";
@@ -59,6 +61,7 @@ export const runFit = async (args: FitArgs): Promise<FitOutcome> => {
   const def = args.def as Definition;
   const estimate = estimateFitCost(def, args.cases.length, args.repeat, args.prices);
   if (!args.yes) return { status: "needs_confirmation", estimate };
+  const pins = def.tiers.map(t => ({ id: t.id, descriptorHash: descriptorHashFor(t) }));
   const now = args.now ?? Date.now;
   const client = createClient({ adapters: args.adapters, ...(args.prices === undefined ? {} : { prices: args.prices }), now });
   const { interpret: _drop, ...bare } = def;
@@ -117,9 +120,10 @@ export const runFit = async (args: FitArgs): Promise<FitOutcome> => {
   if (unmet.length > 0) return { status: "objectives_unmet", unmet, report, estimate, setHash };
   const lock: Lock = {
     lock: 1, contract: { id: def.contract, hash: emit(def).hash },
-    tiers: def.tiers.map((t) => ({ id: t.id, descriptorHash: null })), // TODO(vendor-fact): provider descriptor hash
+    tiers: pins,
     cuts,
     eval: { setHash: setHash, n: args.cases.length, repeat: args.repeat, at: new Date(now()).toISOString(), objectivesMet: true },
   };
+  if (pins.some((p,i) => p.descriptorHash !== descriptorHashFor(def.tiers[i]!))) throw new UrimError("lock_violation", "descriptor changed during fit");
   return { status: "ok", lock, report, estimate, setHash };
 };

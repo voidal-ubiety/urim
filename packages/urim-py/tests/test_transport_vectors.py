@@ -4,6 +4,7 @@ Every fault is simulated in process (no network): connect/dns/tls are httpx tran
 failure is a stream that raises, a hang is a handler that sleeps past the deadline."""
 
 import asyncio
+import ssl
 
 import pytest
 from conftest import JEV, SHARED, TRIAGE, load
@@ -32,7 +33,10 @@ def client_for(fault, calls):
         calls.append(request)
         kind = fault["kind"]
         if kind == "throw":
-            raise RAISES[fault["fault"]](fault["fault"])
+            cause = RAISES[fault["fault"]](fault["fault"])
+            if fault["fault"] == "tls":
+                raise cause from ssl.SSLCertVerificationError("synthetic certificate failure")
+            raise cause
         if kind == "hang":
             await asyncio.sleep(5)
         if kind == "body_read":

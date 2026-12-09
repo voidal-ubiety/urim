@@ -5,10 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, overload
 
+from .decision_definition import CompactTier, OrderedDefinition, capture_ordered_definition
 from .descriptors import DESCRIPTORS
 from .errors import FAILOVER_TYPES, Issue, invalid_definition
+from .question import Question as OrderedQuestion
 from .types import CONFIDENCE_RULE, Camp, Definition, Objective, Question, QuestionType, SchemaAdapter, Threshold, Tier
 
 _EXACT_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.\-_]*$")
@@ -64,6 +66,18 @@ def _tier_issues(tiers: tuple[Tier, ...], questions: Mapping[str, Question]) -> 
     return [*dup, *unsupported, *wrong]
 
 
+@overload
+def define_decision(
+    *,
+    contract: str,
+    tiers: Sequence[Tier | CompactTier],
+    input: SchemaAdapter,
+    questions: Sequence[OrderedQuestion],
+    prepare: Callable[[Any], Any] | None = None,
+) -> OrderedDefinition: ...
+
+
+@overload
 def define_decision(
     *,
     contract: str,
@@ -74,10 +88,36 @@ def define_decision(
     thresholds: Mapping[str, Threshold] | None = None,
     prepare: Callable[[Any], Any] | None = None,
     interpret: Callable[..., Any] | None = None,
-) -> Definition:
+) -> Definition: ...
+
+
+def define_decision(
+    *,
+    contract: str,
+    tiers: Sequence[Tier | CompactTier],
+    input: SchemaAdapter,
+    questions: Mapping[str, Question] | Sequence[OrderedQuestion],
+    failover_on: Sequence[str] | None = None,
+    thresholds: Mapping[str, Threshold] | None = None,
+    prepare: Callable[[Any], Any] | None = None,
+    interpret: Callable[..., Any] | None = None,
+) -> Definition | OrderedDefinition:
+    if not isinstance(questions, Mapping):
+        if failover_on is not None or thresholds is not None or interpret is not None:
+            raise invalid_definition(
+                [Issue("definition", "ordered definitions take fallback in the client routing policy")]
+            )
+        return capture_ordered_definition(
+            contract=contract, tiers=tiers, input=input, questions=questions, prepare=prepare
+        )
+    if failover_on is None:
+        raise TypeError("legacy definitions require failover_on")
+    if any(not isinstance(item, Tier) for item in tiers):
+        raise invalid_definition([Issue("tiers", "legacy definitions require full tiers")])
+    legacy_tiers = tuple(item for item in tiers if isinstance(item, Tier))
     th = dict(thresholds or {})
     issues = [
-        *_tier_issues(tuple(tiers), questions),
+        *_tier_issues(legacy_tiers, questions),
         *[Issue(f"thresholds.{n}", f'unknown question "{t.on}"') for n, t in th.items() if t.on not in questions],
         *[Issue("failover.on", f'"{t}" can never fail over') for t in failover_on if t not in FAILOVER_TYPES],
     ]
@@ -85,7 +125,7 @@ def define_decision(
         raise invalid_definition(issues)
     return Definition(
         contract,
-        tuple(tiers),
+        legacy_tiers,
         input,
         MappingProxyType(dict(questions)),
         tuple(failover_on),

@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from typing import Any, TypeGuard
 
 from .boundary import from_json, json_name, to_json
+from .canonical import canonicalize, sha256
+from .descriptors import DESCRIPTORS, Descriptor
 from .errors import Issue, UrimError
 from .jsonfmt import pretty_canonical
-from .types import Lock, ParseFail, ParseOk
+from .types import Definition, Lock, ParseFail, ParseOk, Tier, _Absent
 
 
 def _is_obj(v: Any) -> TypeGuard[Mapping[str, Any]]:
@@ -87,3 +89,30 @@ def serialize_lock(lock: Lock) -> str:
         detail = "; ".join(f"{i.path}: {i.message}" for i in r.issues)
         raise UrimError("lock_violation", f"refusing to write invalid lock: {detail}", issues=r.issues)
     return pretty_canonical(to_json(r.value))
+
+
+def descriptor_hash_for(tier: Tier) -> str | None:
+    """Public content identity; normalize numeric HTTP status keys and optional defaults."""
+    d = DESCRIPTORS.get(tier.provider)
+    if d is None:
+        return None
+    return descriptor_content_hash(d)
+
+
+def descriptor_content_hash(d: Descriptor) -> str:
+    raw = to_json(d)
+    raw["errors"][json_name("by_status")] = {str(k): v for k, v in d.errors.by_status.items()}
+    return sha256(canonicalize(raw))
+
+
+def descriptor_pin_issues(d: Definition, lock: Lock) -> list[str]:
+    seen: set[str] = set()
+    issues: list[str] = []
+    for pin in () if isinstance(lock.tiers, _Absent) else lock.tiers:
+        if pin.id in seen:
+            issues.append(f"duplicate descriptor pin: {pin.id}")
+        seen.add(pin.id)
+        tier = next((t for t in d.tiers if t.id == pin.id), None)
+        if pin.descriptor_hash is not None and (tier is None or descriptor_hash_for(tier) != pin.descriptor_hash):
+            issues.append(f"descriptor pin changed: {pin.id}")
+    return issues

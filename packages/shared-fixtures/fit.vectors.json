@@ -1518,11 +1518,11 @@
             "tiers": [
               {
                 "id": "fake-systemone/jev@1.14.0",
-                "descriptorHash": null
+                "descriptorHash": "sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4"
               },
               {
                 "id": "cloudflare/clef-flash@x.y.z",
-                "descriptorHash": null
+                "descriptorHash": "sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f"
               }
             ],
             "cuts": {
@@ -1611,7 +1611,7 @@
           },
           "setHash": "sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173"
         },
-        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 1,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": null,\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": null,\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
+        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 1,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": \"sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4\",\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": \"sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f\",\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
       },
       {
         "name": "ok repeat 2",
@@ -1644,11 +1644,11 @@
             "tiers": [
               {
                 "id": "fake-systemone/jev@1.14.0",
-                "descriptorHash": null
+                "descriptorHash": "sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4"
               },
               {
                 "id": "cloudflare/clef-flash@x.y.z",
-                "descriptorHash": null
+                "descriptorHash": "sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f"
               }
             ],
             "cuts": {
@@ -1737,7 +1737,7 @@
           },
           "setHash": "sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173"
         },
-        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 2,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": null,\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": null,\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
+        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 2,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": \"sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4\",\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": \"sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f\",\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
       },
       {
         "name": "needs confirmation",
@@ -1895,11 +1895,11 @@
             "tiers": [
               {
                 "id": "fake-systemone/jev@1.14.0",
-                "descriptorHash": null
+                "descriptorHash": "sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4"
               },
               {
                 "id": "cloudflare/clef-flash@x.y.z",
-                "descriptorHash": null
+                "descriptorHash": "sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f"
               }
             ],
             "cuts": {
@@ -1982,7 +1982,7 @@
           },
           "setHash": "sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173"
         },
-        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 1,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": null,\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": null,\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
+        "lockText": "{\n  \"contract\": {\n    \"hash\": \"sha256:8ca1945546e12cb5207731ca1004f1ba80ad18d548327428cbf3386acfbb5216\",\n    \"id\": \"fit-gate@1.0.0\"\n  },\n  \"cuts\": {\n    \"gate\": {\n      \"cloudflare/clef-flash@x.y.z\": 0.75,\n      \"fake-systemone/jev@1.14.0\": 0.6\n    }\n  },\n  \"eval\": {\n    \"at\": \"2026-10-28T21:00:00.000Z\",\n    \"n\": 5,\n    \"objectivesMet\": true,\n    \"repeat\": 1,\n    \"setHash\": \"sha256:a204b2b5edcf7275052ad5f65fa41f3d66ed2b84cc984d6bef724b8d679c1173\"\n  },\n  \"lock\": 1,\n  \"tiers\": [\n    {\n      \"descriptorHash\": \"sha256:de4fa05fe046a97781e261611113adcaaa001710d69388535cc4c3722e6f08b4\",\n      \"id\": \"fake-systemone/jev@1.14.0\"\n    },\n    {\n      \"descriptorHash\": \"sha256:bfeb383d5af7cc299e1f8d1490e2f314b7e632a57a70719d464ae2d684f42d2f\",\n      \"id\": \"cloudflare/clef-flash@x.y.z\"\n    }\n  ]\n}\n"
       }
     ],
     "estimate": {

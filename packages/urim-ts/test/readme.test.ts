@@ -6,6 +6,19 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const rootReadme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
+
+test("repository README example runs offline and prints the documented decision", () => {
+  const example = /```js\n([\s\S]*?)```/.exec(rootReadme)?.[1];
+  assert.ok(example, "repository README needs an executable example");
+  const output = execFileSync(process.execPath, ["--conditions=urim-dev-source", "--input-type=module"], {
+    cwd: new URL("../", import.meta.url),
+    input: example,
+    encoding: "utf8",
+    env: {},
+  });
+  assert.equal(output.trim(), "yes 0.9");
+});
 
 test("README has a JavaScript quickstart that runs offline and prints the answer", () => {
   const block = /```js\n([\s\S]*?)```/.exec(readme)?.[1];

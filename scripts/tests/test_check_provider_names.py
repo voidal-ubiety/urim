@@ -14,7 +14,9 @@ def git(repo: Path, *args: str) -> None:
 
 
 def run(repo: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["bash", str(SCRIPT), str(repo)], capture_output=True, text=True)
+    return subprocess.run(
+        ["bash", str(SCRIPT), str(repo)], check=False, capture_output=True, text=True
+    )
 
 
 @pytest.fixture
@@ -55,3 +57,22 @@ def test_public_paths_limits_scope(repo: Path) -> None:
 def test_untracked_files_are_ignored(repo: Path) -> None:
     (repo / "scratch.txt").write_text(f"{NAME}\n")
     assert run(repo).returncode == 0
+
+
+def test_contract_documentation_can_cite_its_native_sources(repo: Path) -> None:
+    doc = repo / "packages/contracts/poc-1/README.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text(f"Source: https://docs.{NAME.lower()}.ai/api/system-one\n")
+    git(repo, "add", ".")
+    assert run(repo).returncode == 0
+
+
+@pytest.mark.parametrize("name", ["cases.json", "contract.ts", "nested/README.md"])
+def test_contract_documentation_exception_does_not_allow_fixture_or_code_names(
+    repo: Path, name: str
+) -> None:
+    path = repo / "packages/contracts/poc-1" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{NAME}\n")
+    git(repo, "add", ".")
+    assert run(repo).returncode == 1
