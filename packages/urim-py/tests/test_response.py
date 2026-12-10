@@ -206,7 +206,17 @@ def test_timestamp_and_threshold_shapes():
         assert not read_decision_envelope({**base, "at": at})[0]
     assert read_decision_envelope({**base, "at": "2024-02-29T12:30:59.123456+02:00"})[0]
     assert not read_decision_envelope(
-        {**base, "thresholds": {"broken": {"value": 0.5, "source": "default", "passes": "yes", "confidence": 0.7}}}
+        {
+            **base,
+            "thresholds": {
+                "broken": {
+                    "value": 0.5,
+                    "source": "default",
+                    "passes": "yes",
+                    "confidence": 0.7,
+                }
+            },
+        }
     )[0]
 
 

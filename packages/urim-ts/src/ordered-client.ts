@@ -16,10 +16,17 @@ export type OrderedDecideOptions = DecideOptionsV2;
 export type UrimClientOptions = Omit<ClientDepsV2, "adapters" | "registrations"> & {
   readonly routing: RoutingPolicy;
   readonly adapters?: ClientDepsV2["adapters"];
-  readonly registrations?: readonly { readonly definition: OrderedDefinition<any>; readonly lock: ExecutionLock }[];
+  readonly registrations?: readonly {
+    readonly definition: OrderedDefinition<any>;
+    readonly lock: ExecutionLock;
+  }[];
 };
 
-const questionTypes: Record<Question["kind"], QuestionType> = { binary: "noul", choice: "choice", ordinal: "score" };
+const questionTypes: Record<Question["kind"], QuestionType> = {
+  binary: "noul",
+  choice: "choice",
+  ordinal: "score",
+};
 
 export class UrimClient {
   readonly #routing: RoutingPolicy;
@@ -30,11 +37,15 @@ export class UrimClient {
     this.#routing = RoutingPolicy.fromJSON(routing);
     this.#runtime = createClientRuntimeV2({
       ...deps,
-      adapters: adapters ?? ORDERED_HTTP_PROVIDERS.map(provider => httpAdapter(DESCRIPTORS[provider]!)),
+      adapters: adapters ?? ORDERED_HTTP_PROVIDERS.map((provider) => httpAdapter(DESCRIPTORS[provider]!)),
       registrations: (registrations ?? []).map(({ definition, lock }) => {
         const bound = this.#bind(definition);
         this.#registered.set(definition, bound);
-        return { definition: bound, policy: this.#routing, lock };
+        return {
+          definition: bound,
+          policy: this.#routing,
+          lock,
+        };
       }),
     });
   }
@@ -46,18 +57,36 @@ export class UrimClient {
       if ("id" in entry) return entry;
       const prefix = `${entry.provider}/${entry.model}@`;
       if (!Array.isArray(this.#routing.targets)) {
-        throw invalidDefinition([{ path: "routing.targets", message: "Expected an array of routing targets" }]);
+        throw invalidDefinition([
+          { path: "routing.targets", message: "Expected an array of routing targets" },
+        ]);
       }
-      const matches = this.#routing.targets.filter(target =>
-        target?.capability?.provider === entry.provider && typeof target.tierId === "string"
-        && target.tierId.startsWith(prefix) && !target.tierId.slice(prefix.length).includes("@"));
+      const matches = this.#routing.targets.filter(
+        (target) =>
+          target?.capability?.provider === entry.provider &&
+          typeof target.tierId === "string" &&
+          target.tierId.startsWith(prefix) &&
+          !target.tierId.slice(prefix.length).includes("@"),
+      );
       const target = matches[0];
-      if (matches.length !== 1 || target?.capability == null || !Array.isArray(target.capability.questionKinds)) {
-        throw invalidDefinition([{ path: "tiers", message: `Expected one scoped routing target for ${entry.provider}/${entry.model}` }]);
+      if (
+        matches.length !== 1 ||
+        target?.capability == null ||
+        !Array.isArray(target.capability.questionKinds)
+      ) {
+        throw invalidDefinition([
+          {
+            path: "tiers",
+            message: `Expected one scoped routing target for ${entry.provider}/${entry.model}`,
+          },
+        ]);
       }
       return tier({
-        provider: entry.provider, model: entry.model, version: target.tierId.slice(prefix.length),
-        camp: target.capability.family, questionTypes: target.capability.questionKinds.map((kind: Question["kind"]) => questionTypes[kind]),
+        provider: entry.provider,
+        model: entry.model,
+        version: target.tierId.slice(prefix.length),
+        camp: target.capability.family,
+        questionTypes: target.capability.questionKinds.map((kind: Question["kind"]) => questionTypes[kind]),
       });
     });
     return defineDecisionV2({ ...definition, tiers });
@@ -67,7 +96,11 @@ export class UrimClient {
     return this.#runtime.client.emit(this.#bind(definition), this.#routing);
   }
 
-  explain<I>(definition: OrderedDefinition<I>, input: NoInfer<I>, options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">): ExecutionPlan {
+  explain<I>(
+    definition: OrderedDefinition<I>,
+    input: NoInfer<I>,
+    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+  ): ExecutionPlan {
     try {
       return this.#runtime.client.explain(this.#bind(definition), input, this.#routing, options);
     } catch (error) {
@@ -76,10 +109,16 @@ export class UrimClient {
     }
   }
 
-  async decide<I>(definition: OrderedDefinition<I>, input: NoInfer<I>, { routingContext, ...options }: OrderedDecideOptions = {}): Promise<DecisionResult> {
+  async decide<I>(
+    definition: OrderedDefinition<I>,
+    input: NoInfer<I>,
+    { routingContext, ...options }: OrderedDecideOptions = {},
+  ): Promise<DecisionResult> {
     if (routingContext !== undefined && (!isRecord(routingContext) || !jsonV2(routingContext))) {
       return this.#runtime.settle({
-        ok: false, envelope: null, attempts: [],
+        ok: false,
+        envelope: null,
+        attempts: [],
         error: { type: ErrorCode.InvalidInput, message: "routingContext must be a JSON object" },
       });
     }
@@ -89,10 +128,16 @@ export class UrimClient {
     } catch (error) {
       if (!(error instanceof UrimError)) throw error;
       return this.#runtime.settle({
-        ok: false, envelope: null, attempts: [], error: { type: error.type, message: error.message },
+        ok: false,
+        envelope: null,
+        attempts: [],
+        error: { type: error.type, message: error.message },
       });
     }
-    return this.#runtime.client.decide(bound, input, this.#routing, { ...options, ...(routingContext === undefined ? {} : { routingContext }) });
+    return this.#runtime.client.decide(bound, input, this.#routing, {
+      ...options,
+      ...(routingContext === undefined ? {} : { routingContext }),
+    });
   }
 
   flush(): Promise<void> {

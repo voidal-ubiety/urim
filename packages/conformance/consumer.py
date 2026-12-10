@@ -63,7 +63,13 @@ async def main() -> None:
             ),
         ),
         tiers=[{"provider": Provider.TYPESAFE, "model": model}],
-        questions=[ChoiceQuestion(id="team", instructions="Choose the team.", options=options)],
+        questions=[
+            ChoiceQuestion(
+                id="team",
+                instructions="Choose the team.",
+                options=options,
+            )
+        ],
     )
     caller_headers: dict[str, str] = {}
     capability = CapabilityProfile(
@@ -84,12 +90,25 @@ async def main() -> None:
         max_ordinal_levels=None,
         sources=("https://example.invalid/support-triage",),
     )
-    target = RoutingTarget(tier_id=f"typesafe/{model}@fixture-1", capability=capability, endpoint=endpoint)
-    rule = RoutingRule(id="highVolume", field="site.callsPerMinute", at_least=500, tier_id=target.tier_id)
+    target = RoutingTarget(
+        tier_id=f"typesafe/{model}@fixture-1",
+        capability=capability,
+        endpoint=endpoint,
+    )
+    rule = RoutingRule(
+        id="highVolume",
+        field="site.callsPerMinute",
+        at_least=500,
+        tier_id=target.tier_id,
+    )
     on_failure: tuple[RoutingFallback, ...] = ()
     routing = RoutingPolicy(
         targets=(target,),
-        selection=RoutingSelection(rules=(rule,), otherwise=target.tier_id, on_failure=on_failure),
+        selection=RoutingSelection(
+            rules=(rule,),
+            otherwise=target.tier_id,
+            on_failure=on_failure,
+        ),
         acceptance=AcceptanceMode.STRICT.value,
     )
     sends = 0
@@ -123,7 +142,11 @@ async def main() -> None:
     ticket = {"text": "I was charged twice."}
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as http:
         credentials = {str(Provider.TYPESAFE): "fixture-only"}
-        unbound = UrimClient(routing=routing, credentials=credentials, http=http).emit(definition)
+        unbound = UrimClient(
+            routing=routing,
+            credentials=credentials,
+            http=http,
+        ).emit(definition)
         assert unbound.limitations == ("unbound callback: input", "unbound callback: transport")
         try:
             create_execution_lock(unbound)
@@ -137,10 +160,20 @@ async def main() -> None:
         assert not hasattr(urim, "HookIdsV2")
         assert not hasattr(RoutingPolicy, "builder")
         hook_ids = HookIds(input="ticket-1", transport="mock-1")
-        client = UrimClient(routing=routing, credentials=credentials, http=http, hook_ids=hook_ids)
+        client = UrimClient(
+            routing=routing,
+            credentials=credentials,
+            http=http,
+            hook_ids=hook_ids,
+        )
         emitted = client.emit(definition)
         imported = RoutingPolicy.from_json(json.loads(json.dumps(to_json(routing))))
-        json_client = UrimClient(routing=imported, credentials=credentials, http=http, hook_ids=hook_ids)
+        json_client = UrimClient(
+            routing=imported,
+            credentials=credentials,
+            http=http,
+            hook_ids=hook_ids,
+        )
         assert json_client.emit(definition).hash == emitted.hash
         serialized = serialize_execution_lock(create_execution_lock(emitted))
         lock = parse_execution_lock(json.loads(serialized))

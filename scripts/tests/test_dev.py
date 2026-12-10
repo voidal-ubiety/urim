@@ -15,7 +15,13 @@ def run(*args: str, dry: bool = True, **env: str) -> subprocess.CompletedProcess
     full_env.update(env)
     if dry:
         full_env["DEV_DRY_RUN"] = "1"
-    return subprocess.run([str(SCRIPT), *args], check=False, capture_output=True, text=True, env=full_env)
+    return subprocess.run(
+        [str(SCRIPT), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=full_env,
+    )
 
 
 @pytest.mark.parametrize("args", [(), ("help",), ("--help",), ("-h",)])

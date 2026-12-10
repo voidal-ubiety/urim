@@ -301,7 +301,12 @@ class Client:
         if not parsed.ok:
             return fail(UrimError("invalid_input", "input does not match the schema", issues=parsed.issues), [])
         prepared = parsed.value if d.prepare is None else d.prepare(parsed.value)
-        plan = plan_attempts(d, budget=self._budget if budget is None else budget, prices=self._prices, input=prepared)
+        plan = plan_attempts(
+            d,
+            budget=self._budget if budget is None else budget,
+            prices=self._prices,
+            input=prepared,
+        )
 
         attempts: list[Attempt] = []
         request_ids: dict[str, str] = {}
@@ -412,7 +417,12 @@ class Client:
             if parsed is None or not parsed.ok
             else (parsed.value if d.prepare is None else d.prepare(parsed.value))
         )
-        plan = plan_attempts(d, budget=self._budget if budget is None else budget, prices=self._prices, input=prepared)
+        plan = plan_attempts(
+            d,
+            budget=self._budget if budget is None else budget,
+            prices=self._prices,
+            input=prepared,
+        )
         effective = self._deadline_for(deadline_ms)
         return plan if effective is None else dataclasses.replace(plan, deadline_ms=effective)
 

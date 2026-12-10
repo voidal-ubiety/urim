@@ -37,7 +37,12 @@ def test_plan_per_call_skip_and_unknown_never_skipped():
 def test_pre_call_token_estimate_formula():
     prices = parse_price_table({**PRICES_JSON, "entries": {OPENAI.id: {"perMInputTokens": 1000, "currency": "USD"}}})
     tokens = estimate_input_tokens(encode_request(SEVERITY, OPENAI, INPUT))
-    step = explain(SEVERITY, budget=Budget(1, "USD"), prices=prices, input=INPUT).steps[0]
+    step = explain(
+        SEVERITY,
+        budget=Budget(1, "USD"),
+        prices=prices,
+        input=INPUT,
+    ).steps[0]
     assert (step.estimated_input_tokens, step.cost_source, step.estimated_cost) == (
         tokens,
         "estimated_pre_call",

@@ -50,25 +50,37 @@ Provide the same adapters, callback IDs and default deadline for emission and ex
 with an existing reviewed `decision`, `policy`, and `adapters`:
 
 ```ts
-import { createClientV2, createExecutionLock, type HookIds } from '@voidal-ubiety/urim';
-const hookIds: HookIds = { input: 'app/input-1' };
+import { createClientV2, createExecutionLock, type HookIds } from "@voidal-ubiety/urim";
+const hookIds: HookIds = { input: "app/input-1" };
 const deps = { adapters, hookIds };
 const inspection = createClientV2(deps);
 const emitted = inspection.emit(decision, policy); // schema only; no parse, prepare or HTTP
 const lock = createExecutionLock(emitted); // refuses unbound/corrupt data; retain/review this artifact
-const client = createClientV2({ ...deps, mode: 'prod',
-  registrations: [{ definition: decision, policy, lock }] });
+const client = createClientV2({
+  ...deps,
+  mode: "prod",
+  registrations: [
+    {
+      definition: decision,
+      policy,
+      lock,
+    },
+  ],
+});
 ```
 
 ```python
 from urim import create_client_v2, create_execution_lock, HookIds, RegistrationV2
 
-deps = dict(adapters=adapters, hook_ids=HookIds(input='app/input-1'))
+deps = dict(adapters=adapters, hook_ids=HookIds(input="app/input-1"))
 inspection = create_client_v2(**deps)
 emitted = inspection.emit(decision, policy)
 lock = create_execution_lock(emitted)
-client = create_client_v2(**deps, mode='prod',
-    registrations=[RegistrationV2(decision, policy, lock)])
+client = create_client_v2(
+    **deps,
+    mode="prod",
+    registrations=[RegistrationV2(decision, policy, lock)],
+)
 ```
 
 Do not regenerate locks automatically at startup to bless changed configuration. Load the retained

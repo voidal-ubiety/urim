@@ -22,15 +22,16 @@ def repo(tmp_path: Path) -> Path:
 
 def run(repo: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(SCRIPT), str(repo)], check=False, capture_output=True, text=True
+        [str(SCRIPT), str(repo)],
+        check=False,
+        capture_output=True,
+        text=True,
     )
 
 
 def test_passes_with_no_internal_paths(repo: Path) -> None:
     (repo / "drafts").mkdir()
-    (repo / "drafts" / "untracked.md").write_text(
-        "x\n"
-    )  # present on disk but untracked: fine
+    (repo / "drafts" / "untracked.md").write_text("x\n")  # present on disk but untracked: fine
     assert run(repo).returncode == 0
 
 

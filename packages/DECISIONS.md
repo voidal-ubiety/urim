@@ -47,7 +47,14 @@ import { FailureReason, type RoutingPolicy } from "@voidal-ubiety/urim";
 const routing = {
   targets: [jevTarget, economyTarget, openaiTarget],
   selection: {
-    rules: [{ id: "highVolume", field: "site.callsPerMinute", atLeast: 500, tierId: economyTarget.tierId }],
+    rules: [
+      {
+        id: "highVolume",
+        field: "site.callsPerMinute",
+        atLeast: 500,
+        tierId: economyTarget.tierId,
+      },
+    ],
     otherwise: jevTarget.tierId,
     onFailure: [{ reason: FailureReason.ProviderUnavailable, tierId: openaiTarget.tierId }],
   },
@@ -60,13 +67,16 @@ from urim import FailureReason, RoutingFallback, RoutingPolicy, RoutingRule, Rou
 routing = RoutingPolicy(
     targets=(jev_target, economy_target, openai_target),
     selection=RoutingSelection(
-        rules=(RoutingRule(
-            id="highVolume", field="site.callsPerMinute", at_least=500, tier_id=economy_target.tier_id
-        ),),
+        rules=(
+            RoutingRule(
+                id="highVolume",
+                field="site.callsPerMinute",
+                at_least=500,
+                tier_id=economy_target.tier_id,
+            ),
+        ),
         otherwise=jev_target.tier_id,
-        on_failure=(RoutingFallback(
-            reason=FailureReason.PROVIDER_UNAVAILABLE.value, tier_id=openai_target.tier_id
-        ),),
+        on_failure=(RoutingFallback(reason=FailureReason.PROVIDER_UNAVAILABLE.value, tier_id=openai_target.tier_id),),
     ),
 )
 ```
@@ -114,8 +124,14 @@ const decoded = decodeReplyV2(compiledRequest, tier, reply, {
   policyRejectedIds: [], // explicit caller policy results, not automatic threshold evaluation
 });
 const result = buildResultV2({
-  def: decision, contractHash, tier, decoded, cuts: {}, attempts,
-  requestIds: {}, at: new Date().toISOString(),
+  def: decision,
+  contractHash,
+  tier,
+  decoded,
+  cuts: {},
+  attempts,
+  requestIds: {},
+  at: new Date().toISOString(),
 });
 if (result.envelope) {
   const checked = readDecisionEnvelope(JSON.parse(JSON.stringify(result.envelope)));
@@ -193,12 +209,22 @@ numeric-looking object keys cannot recover lost declaration order.
 ```ts
 import { defineDecisionV2, compileRequestV2 } from "@voidal-ubiety/urim";
 const decisionV2 = defineDecisionV2({
-  contract: "routing@1.0.0", tiers: [configuredTier], input: inputSchema,
-  questions: [{ id: "urgent", kind: "binary", instructions: "Is this an urgent request?", criteria: null }],
+  contract: "routing@1.0.0",
+  tiers: [configuredTier],
+  input: inputSchema,
+  questions: [
+    {
+      id: "urgent",
+      kind: "binary",
+      instructions: "Is this an urgent request?",
+      criteria: null,
+    },
+  ],
 });
 const compiled = compileRequestV2(decisionV2, configuredTier.id, inputValue, {
   capability: reviewedCapability, // explicit scoped configuration; no implicit model-list grant
-  acceptance: "strict", captureRaw: false,
+  acceptance: "strict",
+  captureRaw: false,
 });
 if (compiled.ok) {
   // An explicit V2 transport must send wire.url/body/headers without changing their meaning.
@@ -275,18 +301,41 @@ Malformed prepared state ends the call with `invalid_input` before either target
 import { createClientV2 } from "@voidal-ubiety/urim";
 import { openaiDecisions } from "@voidal-ubiety/urim/adapters";
 const clientV2 = createClientV2({
-  adapters: [primaryAdapter, openaiDecisions()], env: process.env, deadlineMs: 1500,
-  onSettled: async record => { /* record.settled === "urim/2"; inspect record.result */ },
+  adapters: [primaryAdapter, openaiDecisions()],
+  env: process.env,
+  deadlineMs: 1500,
+  onSettled: async (record) => {
+    /* record.settled === "urim/2"; inspect record.result */
+  },
 });
 const resultV2 = await clientV2.decide(decisionV2, inputValue, {
   targets: [
-    { tierId: primary.id, capability: primaryProfile,
-      quality: [{ questionId: "urgent", metric: "binary_margin_v1", cutoff: 0.7 }] },
-    { tierId: secondary.id, capability: secondaryProfile,
-      quality: [{ questionId: "urgent", metric: "binary_margin_v1", cutoff: 0.8 }] },
+    {
+      tierId: primary.id,
+      capability: primaryProfile,
+      quality: [
+        {
+          questionId: "urgent",
+          metric: "binary_margin_v1",
+          cutoff: 0.7,
+        },
+      ],
+    },
+    {
+      tierId: secondary.id,
+      capability: secondaryProfile,
+      quality: [
+        {
+          questionId: "urgent",
+          metric: "binary_margin_v1",
+          cutoff: 0.8,
+        },
+      ],
+    },
   ],
   on: ["acceptance_failed", "provider_unavailable", "timeout"],
-  acceptance: "strict", captureRaw: false,
+  acceptance: "strict",
+  captureRaw: false,
 });
 await clientV2.flush(); // joins hook completion; hook errors do not change the decision result
 // Interpret an accepted result explicitly here; a thrown consumer exception never repeats I/O.

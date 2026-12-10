@@ -38,7 +38,9 @@ def test_ordinary_client_preserves_caller_enum_selections_and_rejects_unknown_id
     endpoint = FAKE_SYSTEMONE.url
     model = "jev-latest"
     binary = BinaryQuestion(
-        id="flag", instructions="Review?", criteria=BinaryCriteria(yes="Report needs review", no="Routine")
+        id="flag",
+        instructions="Review?",
+        criteria=BinaryCriteria(yes="Report needs review", no="Routine"),
     )
     choice = ChoiceQuestion(
         id="team",

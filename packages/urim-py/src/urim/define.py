@@ -108,7 +108,11 @@ def define_decision(
                 [Issue("definition", "ordered definitions take fallback in the client routing policy")]
             )
         return capture_ordered_definition(
-            contract=contract, tiers=tiers, input=input, questions=questions, prepare=prepare
+            contract=contract,
+            tiers=tiers,
+            input=input,
+            questions=questions,
+            prepare=prepare,
         )
     if failover_on is None:
         raise TypeError("legacy definitions require failover_on")

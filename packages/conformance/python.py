@@ -90,7 +90,12 @@ def setup(request, sentinel=False):
         api_version=capability.api_version,
         feature_headers=capability.feature_headers,
     )
-    policy = u.RoutingPolicy((target,), on=(), acceptance=request.acceptance, capture_raw=request.capture_raw)
+    policy = u.RoutingPolicy(
+        (target,),
+        on=(),
+        acceptance=request.acceptance,
+        capture_raw=request.capture_raw,
+    )
     return (
         definition,
         policy,
@@ -215,7 +220,14 @@ async def corpus_case(v):
             error,
         )
         assert not calls
-        observations.append({"id": v["id"], "calls": 0, "projection": None, "error": error.type})
+        observations.append(
+            {
+                "id": v["id"],
+                "calls": 0,
+                "projection": None,
+                "error": error.type,
+            }
+        )
 
 
 async def corpus():
@@ -227,7 +239,13 @@ def wire_body(id, family):
     answer = (
         {"flag": {"type": "noul", "noul": 0.9}}
         if family == "systemone"
-        else [{"name": "flag", "type": "predicate", "probability": 0.9}]
+        else [
+            {
+                "name": "flag",
+                "type": "predicate",
+                "probability": 0.9,
+            }
+        ]
     )
     value = {
         "model": "fixture-model",
@@ -289,7 +307,11 @@ async def wire_case(family, v):
     )
     data, headers = wire_body(v["id"], family)
     cancel = asyncio.Event()
-    state = {"closed": False, "pulls": 0, "calls": 0}
+    state = {
+        "closed": False,
+        "pulls": 0,
+        "calls": 0,
+    }
 
     class Stream(httpx.AsyncByteStream):
         async def __aiter__(self):
@@ -419,7 +441,13 @@ async def chain_case(v):
             else {
                 "model": request["model"],
                 "usage": {"input_tokens": 1, "output_tokens": 0},
-                "answers": [{"name": "flag", "type": "predicate", "probability": p}]
+                "answers": [
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": p,
+                    }
+                ]
                 if isinstance(request["questions"], list)
                 else {"flag": {"type": "noul", "noul": p}},
             }
@@ -542,11 +570,17 @@ async def compatibility():
             env={"OPENAI_API_KEY": "synthetic"},
             now=lambda: 0,
             hook_ids=u.HookIds(
-                input="conformance/input-1", clock="conformance/clock-1", transport="conformance/transport-1"
+                input="conformance/input-1",
+                clock="conformance/clock-1",
+                transport="conformance/transport-1",
             ),
         )
         lock = u.create_execution_lock(u.create_client_v2(**deps).emit(definition, policy))
-        client = u.create_client_v2(**deps, mode="prod", registrations=[u.RegistrationV2(definition, policy, lock)])
+        client = u.create_client_v2(
+            **deps,
+            mode="prod",
+            registrations=[u.RegistrationV2(definition, policy, lock)],
+        )
         result = await client.decide(definition, {}, policy)
         assert http.calls == 1
         assert result.ok == (id == "json")
@@ -584,16 +618,30 @@ async def choice_order(built_in=False):
                     assert json.loads(req.content)["questions"][0]["choices"] == [
                         {"value": o["id"], "description": o["description"]} for o in case["options"]
                     ]
-                answer = {"type": "choice", "choice": case["selected"], "confidence": 0.7}
+                answer = {
+                    "type": "choice",
+                    "choice": case["selected"],
+                    "confidence": 0.7,
+                }
                 answers = (
                     {"route": {**answer, "probabilities": probabilities}}
                     if family == "systemone"
-                    else [{**answer, "name": "route", "probabilities": case["probabilities"]}]
+                    else [
+                        {
+                            **answer,
+                            "name": "route",
+                            "probabilities": case["probabilities"],
+                        }
+                    ]
                 )
                 model = PROVIDER_CONTROLS[family]["reportedModel"] if built_in else request.model
                 return httpx.Response(
                     200,
-                    json={"model": model, "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 0}},
+                    json={
+                        "model": model,
+                        "answers": answers,
+                        "usage": {"input_tokens": 1, "output_tokens": 0},
+                    },
                 )
 
             result = await (execute_built_in(request, handler) if built_in else execute(request, handler))
@@ -638,14 +686,23 @@ async def validation_origins():
             family = req.url.path.rsplit("/", 1)[-1]
             sent.append(family)
             answers = (
-                [{"name": question_id, "type": "predicate", "probability": 0.9}]
+                [
+                    {
+                        "name": question_id,
+                        "type": "predicate",
+                        "probability": 0.9,
+                    }
+                ]
                 if family == "decisions"
                 else {question_id: {"type": "noul", "noul": 0.9}}
             )
             return httpx.Response(
                 200,
-                json={"model": json.loads(req.content)["model"], "answers": answers,
-                      "usage": {"input_tokens": 1, "output_tokens": 0}},
+                json={
+                    "model": json.loads(req.content)["model"],
+                    "answers": answers,
+                    "usage": {"input_tokens": 1, "output_tokens": 0},
+                },
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -656,7 +713,8 @@ async def validation_origins():
             )
             result = await client.decide(definition, {}, policy)
         actual = {
-            "sent": sent, "outcomes": [a.outcome for a in result.attempts],
+            "sent": sent,
+            "outcomes": [a.outcome for a in result.attempts],
             "error": result.error.type if result.error else None,
         }
         assert actual == {k: case[k] for k in actual}, (case["id"], actual)
@@ -665,7 +723,11 @@ async def validation_origins():
 
 async def repeated_decisions(fallback):
     ticket = {"text": "I was charged twice."}
-    probabilities = {"billing": 0.8, "technical": 0.15, "fraud": 0.05}
+    probabilities = {
+        "billing": 0.8,
+        "technical": 0.15,
+        "fraud": 0.05,
+    }
     question = u.ChoiceQuestion(
         id="team",
         instructions="Choose a support team.",
@@ -709,7 +771,11 @@ async def repeated_decisions(fallback):
         assert state == ticket
         if fallback and len(sent) == 1:
             return httpx.Response(529, json={})
-        choice = {"type": "choice", "choice": "billing", "confidence": 0.65}
+        choice = {
+            "type": "choice",
+            "choice": "billing",
+            "confidence": 0.65,
+        }
         answers = (
             {"team": {**choice, "probabilities": probabilities}}
             if family == "systemone"
@@ -724,7 +790,12 @@ async def repeated_decisions(fallback):
             ]
         )
         return httpx.Response(
-            200, json={"model": body["model"], "answers": answers, "usage": {"input_tokens": 8, "output_tokens": 0}}
+            200,
+            json={
+                "model": body["model"],
+                "answers": answers,
+                "usage": {"input_tokens": 8, "output_tokens": 0},
+            },
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as http:
@@ -735,7 +806,9 @@ async def repeated_decisions(fallback):
             now=lambda: 0,
             env={"FAKE_SYSTEMONE_API_KEY": "synthetic", "OPENAI_API_KEY": "synthetic"},
             hook_ids=u.HookIds(
-                input="conformance/input-1", clock="conformance/clock-1", transport="conformance/transport-1"
+                input="conformance/input-1",
+                clock="conformance/clock-1",
+                transport="conformance/transport-1",
             ),
         )
         emitted = u.UrimClient(**options).emit(definition)
@@ -747,7 +820,11 @@ async def repeated_decisions(fallback):
                 "pins": to_json(emitted.document["pins"]),
             }
         )
-        client = u.UrimClient(**options, mode="prod", registrations=[u.UrimRegistration(definition, lock)])
+        client = u.UrimClient(
+            **options,
+            mode="prod",
+            registrations=[u.UrimRegistration(definition, lock)],
+        )
 
         async def decide():
             return await client.decide(definition, ticket)
@@ -842,7 +919,11 @@ async def execute_built_in(request, handler, control=None, support="supported"):
         return handler(native_request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as http:
-        client = u.UrimClient(routing=routing, env={control["credentialEnv"]: "mock-" + provider}, http=http)
+        client = u.UrimClient(
+            routing=routing,
+            env={control["credentialEnv"]: "mock-" + provider},
+            http=http,
+        )
         return await client.decide(definition, request.state)
 
 
@@ -878,12 +959,21 @@ async def built_in_controls():
                 assert sent is not None, case_id
                 assert projection == {
                     **expected["projection"],
-                    "modelIdentity": {"requested": selector, "returned": reported_model, "resolved": None},
+                    "modelIdentity": {
+                        "requested": selector,
+                        "returned": reported_model,
+                        "resolved": None,
+                    },
                 }, case_id
                 assert result.ok == (expected["projection"]["acceptance"]["status"] != "rejected"), case_id
             assert len(result.attempts) == (0 if sent is None else 1), case_id
             observations.append(
-                {"id": "built-in/" + case_id, "calls": len(result.attempts), "projection": projection, "error": error}
+                {
+                    "id": "built-in/" + case_id,
+                    "calls": len(result.attempts),
+                    "projection": projection,
+                    "error": error,
+                }
             )
 
 
@@ -946,11 +1036,20 @@ async def liquid_controls():
                 ]
                 assert answer["confidence"]["nativeValue"] == native_answer["confidence"]
             assert envelope["raw"] == body
-            assert envelope["modelIdentity"] == {"requested": selector, "returned": selector, "resolved": None}
+            assert envelope["modelIdentity"] == {
+                "requested": selector,
+                "returned": selector,
+                "resolved": None,
+            }
         else:
             assert "distribution does not sum to one" in result.error.message
         observations.append(
-            {"id": "liquid/" + case_id, "calls": calls, "projection": projected(result), "error": error}
+            {
+                "id": "liquid/" + case_id,
+                "calls": calls,
+                "projection": projected(result),
+                "error": error,
+            }
         )
 
     native, body = LIQUID["preparedTriageRequest"], LIQUID["syntheticTriageReply"]
@@ -977,7 +1076,14 @@ async def liquid_controls():
     routing = {
         "targets": to_json((jev, openai, liquid)),
         "selection": {
-            "rules": [{"id": "highVolume", "field": "callsPerMinute", "atLeast": 500, "tierId": liquid.tier_id}],
+            "rules": [
+                {
+                    "id": "highVolume",
+                    "field": "callsPerMinute",
+                    "atLeast": 500,
+                    "tierId": liquid.tier_id,
+                }
+            ],
             "otherwise": jev.tier_id,
             "onFailure": [{"reason": "provider_unavailable", "tierId": openai.tier_id}],
         },
@@ -1009,7 +1115,12 @@ async def liquid_controls():
                 else body["answers"]
             )
             return httpx.Response(
-                200, json={**body, "model": target.get("reportedModel", selector), "answers": answers}
+                200,
+                json={
+                    **body,
+                    "model": target.get("reportedModel", selector),
+                    "answers": answers,
+                },
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
@@ -1044,7 +1155,13 @@ async def liquid_controls():
     binary = next(case["question"] for case in LIQUID["cases"] if case["id"] == "documented-binary")
     held = await execute_built_in(request(binary), denied, control, "unknown")
     assert held.error.type == "invalid_definition" and not held.attempts
-    observations.append({"id": "liquid/unknown-capability", "calls": 0, "error": held.error.type})
+    observations.append(
+        {
+            "id": "liquid/unknown-capability",
+            "calls": 0,
+            "error": held.error.type,
+        }
+    )
 
 
 async def perplexity_controls():
@@ -1158,7 +1275,13 @@ async def perplexity_controls():
             contract="product.review",
             input=input_schema,
             tiers=[{"provider": "perplexity", "model": PERPLEXITY["cases"][0]["selector"]}],
-            questions=[{"id": "evidence", "kind": "locate", "instructions": "Find the fault report."}],
+            questions=[
+                {
+                    "id": "evidence",
+                    "kind": "locate",
+                    "instructions": "Find the fault report.",
+                }
+            ],
         )
     except u.UrimError as error:
         assert error.type == "invalid_definition" and "unsupported kind" in str(error)
@@ -1224,7 +1347,11 @@ async def sagemaker_controls():
         if scenario["id"] == "wrong-legend":
             reply["answers"]["severity"]["legend"]["0"] = "High"
         if scenario["id"] == "four-decimal-rounding":
-            reply["answers"]["team"]["probabilities"] = {"10": 0.3334, "2": 0.3334, "1": 0.3333}
+            reply["answers"]["team"]["probabilities"] = {
+                "10": 0.3334,
+                "2": 0.3334,
+                "1": 0.3333,
+            }
         if scenario["id"] == "out-of-bound-distribution":
             reply["answers"]["team"]["probabilities"]["10"] = 1.0001
         if scenario["id"] == "oversized-body":
@@ -1245,7 +1372,11 @@ async def sagemaker_controls():
             "ResponseMetadata": {"HTTPStatusCode": 200, "RequestId": "fixture-invoke-id"},
         }
 
-    setup = {"region": region, "endpoint_name": endpoint_name, "invoke_endpoint": invoke_endpoint}
+    setup = {
+        "region": region,
+        "endpoint_name": endpoint_name,
+        "invoke_endpoint": invoke_endpoint,
+    }
     adapter = adapters.sagemaker_decider(**setup, deployment_id="fixture-account/container-revision-1")
     assert adapter.endpoint == endpoint
     definition = u.define_decision(
@@ -1262,7 +1393,12 @@ async def sagemaker_controls():
     )
     target = control_target(
         "systemone",
-        {"provider": "aws", "selector": model, "endpoint": endpoint, "source": SAGEMAKER["source"]},
+        {
+            "provider": "aws",
+            "selector": model,
+            "endpoint": endpoint,
+            "source": SAGEMAKER["source"],
+        },
         3,
         3,
         max_questions=3,
@@ -1279,10 +1415,20 @@ async def sagemaker_controls():
     for item in (definition, triage):
         emitted = dev.emit(item)
         document = to_json(emitted.document)
-        sdk_identities.append({"hash": emitted.hash, "behaviors": document["behaviors"], "pins": document["pins"]})
+        sdk_identities.append(
+            {
+                "hash": emitted.hash,
+                "behaviors": document["behaviors"],
+                "pins": document["pins"],
+            }
+        )
         registrations.append(u.UrimRegistration(item, u.create_execution_lock(emitted)))
     registration, registered_triage = registrations
-    client = u.UrimClient(**options, mode="prod", registrations=[registration, registered_triage])
+    client = u.UrimClient(
+        **options,
+        mode="prod",
+        registrations=[registration, registered_triage],
+    )
     try:
         u.UrimClient(
             **{
@@ -1308,7 +1454,11 @@ async def sagemaker_controls():
         if result.ok:
             envelope = to_json(result.envelope)
             assert envelope["requestIds"][target.tier_id] == "fixture-invoke-id"
-            assert envelope["modelIdentity"] == {"requested": model, "returned": model, "resolved": None}
+            assert envelope["modelIdentity"] == {
+                "requested": model,
+                "returned": model,
+                "resolved": None,
+            }
             selected = ["billing", "yes", "mid"] if is_pinned else ["yes", "10", "high"]
             assert [outcome["answer"]["selectedOptionId"] for outcome in envelope["outcomes"]] == selected
             assert envelope["outcomes"][2]["answer"]["nativeValue"] == (1.125 if is_pinned else 1.6)
@@ -1336,7 +1486,13 @@ async def sagemaker_controls():
     failure = await misplaced.decide(definition, state)
     assert failure.error.type == "invalid_definition"
     assert len(calls) == before
-    observations.append({"id": "sagemaker/endpoint-mismatch", "calls": 0, "error": failure.error.type})
+    observations.append(
+        {
+            "id": "sagemaker/endpoint-mismatch",
+            "calls": 0,
+            "error": failure.error.type,
+        }
+    )
 
     jev = PROVIDER_CONTROLS["systemone"]
     backup = control_target("systemone", jev, 3, 3, max_questions=3)
@@ -1425,11 +1581,22 @@ async def gemini_controls():
     adapter_list = [google, http_adapter(DESCRIPTORS[jev["provider"]])]
     blocks = (
         [
-            {"id": "http-block/" + code, "kind": "http-error", "status": 400, "code": code, "attempts": ["refused"]}
+            {
+                "id": "http-block/" + code,
+                "kind": "http-error",
+                "status": 400,
+                "code": code,
+                "attempts": ["refused"],
+            }
             for code in fixture["httpBlockCodes"]
         ]
         + [
-            {"id": "feedback-block/" + code, "kind": "feedback-block", "code": code, "attempts": ["refused"]}
+            {
+                "id": "feedback-block/" + code,
+                "kind": "feedback-block",
+                "code": code,
+                "attempts": ["refused"],
+            }
             for code in fixture["feedbackReasons"]
         ]
         + [
@@ -1449,7 +1616,13 @@ async def gemini_controls():
         ]
     )
     scenarios = [{**case, "acceptance": "strict"} for case in fixture["cases"]] + [
-        {**case, "id": mode + "/" + case["id"], "acceptance": mode} for case in blocks for mode in ("strict", "partial")
+        {
+            **case,
+            "id": mode + "/" + case["id"],
+            "acceptance": mode,
+        }
+        for case in blocks
+        for mode in ("strict", "partial")
     ]
     input_schema = u.json_schema_adapter({"type": "object"}, lambda value: [])
     tiers = [{"provider": "google", "model": fixture["model"]}, {"provider": jev["provider"], "model": jev["selector"]}]
@@ -1535,7 +1708,11 @@ async def gemini_controls():
                 body["answers"]["team"] = {
                     "type": "choice",
                     "choice": "équipe",
-                    "probabilities": {"aide": 0.4499, "équipe": 0.4501, "z-route": 0.1},
+                    "probabilities": {
+                        "aide": 0.4499,
+                        "équipe": 0.4501,
+                        "z-route": 0.1,
+                    },
                     "confidence": 0.4501,
                 }
             return httpx.Response(200, json=body)
@@ -1591,12 +1768,22 @@ async def gemini_controls():
             assert result.envelope is None and "projection" not in to_json(result.attempts[0])
             assert "private-provider-detail" not in result.error.message
             assert result.error.status == case.get("status", 200)
-        observations.append({"id": "gemini/" + case["id"], "sends": sends, "projection": projection, "error": error})
+        observations.append(
+            {
+                "id": "gemini/" + case["id"],
+                "sends": sends,
+                "projection": projection,
+                "error": error,
+            }
+        )
 
     wrong = deepcopy(fixture["questions"])
     wrong[0]["id"] = "invalid id"
     invalid = u.define_decision(
-        contract="review.triage", input=input_schema, tiers=tiers, questions=[question_from_json(q) for q in wrong]
+        contract="review.triage",
+        input=input_schema,
+        tiers=tiers,
+        questions=[question_from_json(q) for q in wrong],
     )
     sends = []
 
@@ -1613,7 +1800,13 @@ async def gemini_controls():
         )
         assert (await client.decide(invalid, fixture["state"])).error.type == "invalid_definition"
         assert not sends
-        observations.append({"id": "gemini/invalid-question-id", "sends": [], "error": "invalid_definition"})
+        observations.append(
+            {
+                "id": "gemini/invalid-question-id",
+                "sends": [],
+                "error": "invalid_definition",
+            }
+        )
         wrong_endpoint = "https://example.invalid/v1beta/decisions"
         scoped = replace(
             target, endpoint=wrong_endpoint, capability=replace(target.capability, endpoint=wrong_endpoint)
@@ -1632,7 +1825,13 @@ async def gemini_controls():
         )
         assert (await misplaced.decide(valid, fixture["state"])).error.type == "invalid_definition"
         assert not sends
-        observations.append({"id": "gemini/alternate-endpoint", "sends": [], "error": "invalid_definition"})
+        observations.append(
+            {
+                "id": "gemini/alternate-endpoint",
+                "sends": [],
+                "error": "invalid_definition",
+            }
+        )
 
 
 async def cloudflare_controls():
@@ -1654,7 +1853,12 @@ async def cloudflare_controls():
         endpoint = fixture["endpoint"].replace(*case["replace"], 1) if "replace" in case else fixture["endpoint"]
         target = control_target(
             "systemone",
-            {"provider": "cloudflare", "selector": model, "endpoint": endpoint, "source": fixture["source"]},
+            {
+                "provider": "cloudflare",
+                "selector": model,
+                "endpoint": endpoint,
+                "source": fixture["source"],
+            },
             3,
             3,
             max_questions=3,
@@ -1763,7 +1967,12 @@ async def cloudflare_controls():
             assert to_json(result.envelope)["raw"] == reply
             assert "edge-only" not in result_json and "unverified-header" not in result_json
         observations.append(
-            {"id": "cloudflare/" + case["id"], "sends": sends, "projection": projection, "error": error}
+            {
+                "id": "cloudflare/" + case["id"],
+                "sends": sends,
+                "projection": projection,
+                "error": error,
+            }
         )
 
 
@@ -1810,7 +2019,12 @@ async def microsoft_controls():
         model, endpoint = case.get("model", f["deployment"]), case.get("targetEndpoint", adapter.endpoint)
         target = control_target(
             "systemone",
-            {"provider": "microsoft", "selector": model, "endpoint": endpoint, "source": f["source"]},
+            {
+                "provider": "microsoft",
+                "selector": model,
+                "endpoint": endpoint,
+                "source": f["source"],
+            },
             3,
             3,
             max_questions=3,
@@ -1856,7 +2070,11 @@ async def microsoft_controls():
                 sends.append("backup")
                 body = deepcopy(f["reply"])
                 body["model"] = jev["reportedModel"]
-                body["answers"]["severity"]["legend"] = {"0": "Minor", "1": "Major", "2": "Critical"}
+                body["answers"]["severity"]["legend"] = {
+                    "0": "Minor",
+                    "1": "Major",
+                    "2": "Critical",
+                }
                 return httpx.Response(200, json=body)
             sends.append("microsoft")
             if case.get("sends") == 0:
@@ -1883,7 +2101,11 @@ async def microsoft_controls():
                 routing=u.RoutingPolicy(
                     (target, backup), on=("provider_unavailable",), capture_raw=case["id"] == "score-legend"
                 ),
-                env={"AZURE_API_KEY": "env-key", "AZURE_ENTRA_TOKEN": "env-token", jev["credentialEnv"]: "mock-jev"},
+                env={
+                    "AZURE_API_KEY": "env-key",
+                    "AZURE_ENTRA_TOKEN": "env-token",
+                    jev["credentialEnv"]: "mock-jev",
+                },
                 credentials={"microsoft": case["override"]} if "override" in case else None,
                 http=http,
             )

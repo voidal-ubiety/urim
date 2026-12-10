@@ -299,9 +299,17 @@ def compile_request_v2(
                 item["criteria"] = [o["description"] for o in q["levels"]]
             body_questions[q["id"]] = item
         body = (
-            {"model": model, "input": canonicalize(candidate["state"]), "questions": body_questions}
+            {
+                "model": model,
+                "input": canonicalize(candidate["state"]),
+                "questions": body_questions,
+            }
             if gemini
-            else {"model": model, "state": candidate["state"], "questions": body_questions}
+            else {
+                "model": model,
+                "state": candidate["state"],
+                "questions": body_questions,
+            }
         )
         if microsoft:
             path = MICROSOFT_DECISIONS_PATH
@@ -325,7 +333,11 @@ def compile_request_v2(
         body = {
             "model": model,
             "input": [
-                {"type": "message", "role": "user", "content": [{"type": "input_json", "data": candidate["state"]}]}
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_json", "data": candidate["state"]}],
+                }
             ],
             "questions": body_questions_array,
         }

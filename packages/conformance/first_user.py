@@ -84,9 +84,7 @@ async def main() -> None:
         max_ordinal_levels=None,
         sources=("https://example.invalid/support-triage",),
     )
-    target = RoutingTarget(
-        f"{provider}/{model}@fixture-1", capability, endpoint=endpoint
-    )
+    target = RoutingTarget(f"{provider}/{model}@fixture-1", capability, endpoint=endpoint)
     routing = RoutingPolicy((target,))
     ticket = {"text": "I was charged twice."}
     sends = 0
@@ -123,7 +121,9 @@ async def main() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as http:
         client = UrimClient(
-            routing=routing, credentials={provider: "fixture-only"}, http=http
+            routing=routing,
+            credentials={provider: "fixture-only"},
+            http=http,
         )
         result: DecisionResult = await client.decide(definition, ticket)
         assert result.ok
@@ -133,18 +133,16 @@ async def main() -> None:
         assert answer.selected_option_id is Queue.BILLING
         assert sends == len(result.attempts) == 1
         absent = ChoiceQuestion(
-            id="another-question", instructions=team.instructions, options=team.options
+            id="another-question",
+            instructions=team.instructions,
+            options=team.options,
         )
         assert read_answer(result, absent) is None
 
         rejected: DecisionResult = await client.decide(definition, ticket)
         assert not rejected.ok
         assert rejected.error.type == ErrorCode.AUTH.value
-        assert (
-            rejected.error.status == 401
-            and rejected.error.tier == target.tier_id
-            and rejected.error.message
-        )
+        assert rejected.error.status == 401 and rejected.error.tier == target.tier_id and rejected.error.message
         assert read_answer(rejected, team) is None
         assert len(rejected.attempts) == 1
         assert sends == 2

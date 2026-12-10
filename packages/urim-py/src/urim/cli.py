@@ -65,7 +65,11 @@ def run(argv: Sequence[str], io: CliIo) -> int:
     if command != "providers":
         return _usage(io)
 
-    parser = _Parser(prog="urim providers", add_help=False, allow_abbrev=False)
+    parser = _Parser(
+        prog="urim providers",
+        add_help=False,
+        allow_abbrev=False,
+    )
     parser.add_argument("--registry", nargs="?")
     parser.add_argument("--out", nargs="?")
     parser.add_argument("--import", dest="import_from", nargs="?")

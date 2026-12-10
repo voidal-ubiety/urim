@@ -118,7 +118,15 @@ def estimate_cost_v2(c: CompiledRequestV2, p: CostPolicyV2) -> CostEstimateV2:
     if rate is ABSENT or rate is None:
         return CostEstimateV2(None, None, "unknown_input_price", ref, source, None)
     w = c.wire
-    size = estimate_input_tokens(WireRequest(tier_id=w.tier_id, camp=w.camp, path=w.path, url=w.url, body=w.body))
+    size = estimate_input_tokens(
+        WireRequest(
+            tier_id=w.tier_id,
+            camp=w.camp,
+            path=w.path,
+            url=w.url,
+            body=w.body,
+        )
+    )
     n, scale = _parts(decimal_v2(rate))
     return CostEstimateV2(_decimal(n * size, scale + 6), "estimated_pre_call", None, ref, source, size)
 
