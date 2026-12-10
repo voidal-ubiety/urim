@@ -27,8 +27,12 @@ test("capability version symbols keep their public wire values", async () => {
   assert.equal(RequestAdapterRevision.Request1, "urim/request-1");
 });
 
-test("release metadata: 0.0.1-alpha.1, publishable, Apache-2.0, repository", () => {
-  assert.equal(pkg.version, "0.0.1-alpha.1");
+test("release metadata: 0.1.0-alpha.1, publishable, Apache-2.0, repository", () => {
+  assert.equal(pkg.version, "0.1.0-alpha.1");
+  assert.deepEqual(pkg.publishConfig, { access: "public", tag: "alpha" });
+  const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[""].version, pkg.version);
   assert.equal(pkg.private, undefined);
   assert.equal(pkg.license, "Apache-2.0");
   assert.deepEqual(pkg.repository, { type: "git", url: "git+https://github.com/voidal-ubiety/urim.git", directory: "packages/urim-ts" });

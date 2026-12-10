@@ -174,57 +174,39 @@ export const clientVectors = async () => {
   return out;
 };
 
-// CLI parity: argv + input files -> exit code, stdout/stderr lines and written files. Module names are logical;
-// each port maps them to its own equivalent definitions (Python: tests/conftest.py mirrors, proven by emit hashes).
+// CLI parity: argv and input files determine exit status, output and written bytes.
 const cliFile = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
-const cliModules = (): Record<string, Record<string, unknown>> => {
-  const strict = defineDecision({ ...gate, thresholds: { gate: threshold({ on: "page", objective: { minPrecision: 1.01 } }) } });
-  return { defs: { triage, severity }, gate: { gate, notADecision: { hello: "world" } }, strict: { strict }, empty: { notADecision: { hello: "world" } } };
-};
 const cliInputs = (): Record<string, string> => ({
-  "eval.jsonl": cliFile("eval.fit.jsonl"), "fake.json": cliFile("fake.fit.json"), "prices.json": JSON.stringify(prices),
   "registry.json": cliFile("registry.example.json"),
   "bad-registry.json": JSON.stringify({ notice: "EXAMPLE", example: true, providers: [{ provider: "x", namespace: "X", camp: "nope", models: [] }] }),
 });
-const FIT = ["fit", "gate", "--cases", "eval.jsonl", "--fake", "fake.json", "--lock", "out/urim.lock.json"];
-const cliCases: { name: string; argv: string[]; preset?: Record<string, string> }[] = [
-  { name: "emit fresh", argv: ["emit", "defs", "--out", "out"] },
-  { name: "emit changed", argv: ["emit", "defs", "--out", "out"], preset: { "out/incident-triage_2.0.0.contract.json": "{\n  \"old\": true\n}\n" } },
-  { name: "emit module without definitions", argv: ["emit", "empty", "--out", "out"] },
-  { name: "emit without --out", argv: ["emit", "defs"] },
-  { name: "fit refuses without --yes", argv: [...FIT, "--prices", "prices.json"] },
-  { name: "fit refuses, no prices", argv: FIT },
-  { name: "fit writes lock", argv: [...FIT, "--prices", "prices.json", "--yes"] },
-  { name: "fit report repeat 2", argv: [...FIT, "--prices", "prices.json", "--yes", "--report", "--repeat", "2"] },
-  { name: "fit unmet", argv: ["fit", "strict", "--cases", "eval.jsonl", "--fake", "fake.json", "--lock", "l.json", "--yes"] },
-  { name: "fit without --fake", argv: ["fit", "gate", "--cases", "eval.jsonl", "--lock", "l.json"] },
-  { name: "fit bad repeat", argv: [...FIT, "--repeat", "0"] },
-  { name: "fit export not a decision", argv: [...FIT, "--export", "notADecision"] },
-  { name: "fit missing --cases", argv: ["fit", "gate", "--lock", "l.json"] },
+const cliCases: { name: string; argv: string[] }[] = [
   { name: "providers", argv: ["providers", "--registry", "registry.json", "--out", "gen/providers.ts"] },
   { name: "providers import override", argv: ["providers", "--registry", "registry.json", "--out", "p.ts", "--import", "urim"] },
   { name: "providers bad registry", argv: ["providers", "--registry", "bad-registry.json", "--out", "p.ts"] },
+  { name: "retired emit", argv: ["emit", "unreadable", "--out", "out"] },
+  { name: "retired fit", argv: ["fit", "unreadable", "--cases", "unreadable.jsonl", "--fake", "unreadable.json", "--lock", "out.lock"] },
+  { name: "providers missing output", argv: ["providers", "--registry", "registry.json"] },
   { name: "unknown command", argv: ["nope"] },
   { name: "help long", argv: ["--help"] },
   { name: "help short", argv: ["-h"] },
   { name: "help word", argv: ["help"] },
-  { name: "help after command", argv: ["fit", "--help"] },
+  { name: "help after command", argv: ["providers", "--help"] },
   { name: "no command", argv: [] },
 ];
 export const cliVectors = async () => {
-  const modules = cliModules(); const inputs = cliInputs(); const out = [];
+  const inputs = cliInputs(); const out = [];
   for (const c of cliCases) {
-    const files: Record<string, string> = { ...inputs, ...c.preset };
+    const files: Record<string, string> = { ...inputs };
     const stdout: string[] = []; const stderr: string[] = [];
     const io: CliIo = {
       readText: async (p) => { const v = files[p]; if (v === undefined) throw new Error(`ENOENT ${p}`); return v; },
-      writeText: async (p, t) => { files[p] = t; }, exists: async (p) => p in files,
-      importModule: async (p) => modules[p] ?? {}, out: (l) => stdout.push(l), err: (l) => stderr.push(l),
-      now: () => Date.parse("2026-10-28T21:00:00.000Z"),
+      writeText: async (p, t) => { files[p] = t; },
+      out: (line) => stdout.push(line), err: (line) => stderr.push(line),
     };
     const exit = await main(c.argv, io);
-    const written = Object.fromEntries(Object.entries(files).filter(([k, v]) => inputs[k] !== v && c.preset?.[k] !== v));
-    out.push({ name: c.name, argv: c.argv, preset: c.preset ?? {}, exit, stdout, stderr, written });
+    const written = Object.fromEntries(Object.entries(files).filter(([k, v]) => inputs[k] !== v));
+    out.push({ name: c.name, argv: c.argv, exit, stdout, stderr, written });
   }
   return { inputs, cases: out };
 };

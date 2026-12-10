@@ -7,7 +7,11 @@
 name: publish
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
+      # The evaluation alpha uses the exact distributions approved at review.
+      - "!v0.1.0-alpha.1"
+      - "!v0.1.0a1"
 permissions: {}
 jobs:
   npm:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "urim"
-version = "0.0.1a1"
+version = "0.1.0a1"
 description = "Client library for decision models: define a decision once in code, call it through provider tiers, get typed answers."
 readme = "README.md"
 license = "Apache-2.0"

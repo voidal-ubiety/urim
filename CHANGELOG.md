@@ -2,9 +2,15 @@
 
 Release notes for the `urim` packages: `@voidal-ubiety/urim` on npm (TypeScript, `packages/urim-ts`) and `urim` on PyPI (Python, `packages/urim-py`). Both share one version.
 
-## Unreleased
+## 0.1.0 evaluation alpha
+
+npm `0.1.0-alpha.1` (tag `alpha`) and PyPI `0.1.0a1`.
 
 ### Added
+
+- Typed ordered questions and declarative routing with `UrimClient` in both ports, including zero-send planning and explicit fallback.
+- Paired offline examples for Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions.
+- The CLI retains `urim providers` and help. The record-only `emit` and `fit` commands were removed.
 
 - Opt-in Microsoft-Decision-1.1 adapter for existing Foundry deployments with API-key or Entra authentication.
 - Opt-in Cloudflare Workers AI REST adapter for account-scoped Clef Flash JSON decisions in TypeScript and Python.

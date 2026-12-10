@@ -115,7 +115,6 @@ cmd_pack_check() {
     const h = sha256(canonicalize({ b: 1, a: [2, 3] }));
     if (!h.startsWith("sha256:") || !CONFIDENCE_RULE) process.exit(1);
     console.log("ts ok", h);'
-  in_dir "$tmp/ts" "$tmp/ts/node_modules/.bin/urim" --help
   step "python wheel"
   py_build "$tmp/py-dist"
   step "install the wheel in a throwaway venv"
@@ -127,7 +126,9 @@ import urim
 h = urim.sha256(urim.canonicalize({"b": 1, "a": [2, 3]}))
 assert h.startswith("sha256:") and urim.CONFIDENCE_RULE
 print("py ok", h)'
-  in_dir "$tmp" "$tmp/venv/bin/urim" --help
+  step "installed CLI parity"
+  in_dir "$tmp" "$tmp/venv/bin/python" -I "$root/packages/conformance/cli.py" \
+    "$tmp/ts/node_modules/.bin/urim" "$tmp/venv/bin/urim"
   step "pack-check passed"
 }
 

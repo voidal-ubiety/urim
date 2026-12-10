@@ -90,6 +90,7 @@ def test_pack_check_dry_run() -> None:
     assert r.returncode == 0
     assert "npm pack --json" in r.stdout and "wheel" in r.stdout
     assert "<npm-reported-filename>" in r.stdout
+    assert "packages/conformance/cli.py" in r.stdout
 
 
 @pytest.mark.parametrize("pack_status", [0, 23])
