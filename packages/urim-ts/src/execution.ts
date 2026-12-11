@@ -27,6 +27,7 @@ import {
 } from "./descriptors.ts";
 import { sendOnce } from "./client.ts";
 import type { Adapter } from "./testing.ts";
+import { telemetryErrorCode, type ObserveDecision } from "./decision-observer.ts";
 import type { WireReply, SchemaAdapter } from "./types.ts";
 import type {
   AttemptV2,
@@ -158,7 +159,12 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     throw new UrimError("lock_violation", "V2 prod requires registered definition/policy locks");
   const allowedDeadline = (ms: number | undefined) =>
     deps.mode !== "prod" || deps.deadlineMs === undefined || (ms !== undefined && ms <= deps.deadlineMs);
-  const prepare = <I,>(definition: DefinitionV2<I>, input: I, policyIn: RoutingPolicy) => {
+  const prepare = <I,>(
+    definition: DefinitionV2<I>,
+    input: I,
+    policyIn: RoutingPolicy,
+    requiredNativeConfidence: readonly string[],
+  ) => {
     const fail = (error: ErrorV2) => ({ ok: false as const, error });
     let captured: ReturnType<typeof captureExecutionV2<I>>;
     try {
@@ -199,6 +205,17 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     });
     const compiled = def.tiers.map((t) => {
       const target = policy.targets.find((x) => x.tierId === t.id)!;
+      if (requiredNativeConfidence.length > 0 && target.capability?.nativeChoiceConfidence !== true) {
+        return {
+          ok: false as const,
+          compiled: null,
+          error: {
+            type: "invalid_definition" as const,
+            tier: t.id,
+            message: `scoped target does not declare native confidence for ${requiredNativeConfidence.join(", ")}`,
+          },
+        };
+      }
       const { tierId: _id, quality: _quality, ...options } = target;
       return compileRequestV2(preparedDef, t.id, prepared, {
         ...options,
@@ -215,6 +232,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       contractHash,
       compiled,
       emitted,
+      requiredNativeConfidence,
     };
   };
   const adapterFor = (provider: string) =>
@@ -224,7 +242,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     context: DecideOptionsV2["routingContext"],
   ) => {
     if (p.policy.selection === undefined) return undefined;
-    return chooseRoute(
+    const route = chooseRoute(
       p.policy.selection,
       context ?? {},
       (tierId) => {
@@ -236,6 +254,19 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       },
       p.policy.skipUnsupported ?? false,
     );
+    if (!p.requiredNativeConfidence.length || route.trace.skipped.length === 0) return route;
+    const skipped = route.trace.skipped.map((skip) => {
+      const c = p.compiled[p.def.tiers.findIndex((tier) => tier.id === skip.tierId)];
+      return c !== undefined && !c.ok ? { ...skip, message: c.error.message } : skip;
+    });
+    const detail = skipped[0]?.message;
+    return {
+      ...route,
+      trace: { ...route.trace, skipped },
+      ...(route.error?.type === "invalid_definition" && detail !== undefined
+        ? { error: { ...route.error, message: detail } }
+        : {}),
+    };
   };
   type Prepared = Extract<ReturnType<typeof prepare>, { ok: true }>;
 
@@ -250,7 +281,12 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       compiled = p.compiled[index]!;
     const target = p.policy.targets.find((t) => t.tierId === tier.id)!;
     const base = { tier: tier.id, timeoutMs: target.timeoutMs ?? null };
-    if (!compiled.ok) return { ...base, action: "skip_unsupported" };
+    if (!compiled.ok)
+      return {
+        ...base,
+        action: "skip_unsupported",
+        ...(p.requiredNativeConfidence.length ? { error: compiled.error } : {}),
+      };
     const policy = p.policy.cost;
     if (policy === undefined) return { ...base, action: "call" };
     const quote = estimateCostV2(compiled.compiled, policy);
@@ -306,10 +342,26 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     return path(primary, initialExposure, new Set());
   }
 
-  const core: ClientV2["decide"] = async (definition, input, policyIn, opts = {}) => {
+  const core = async <I,>(
+    definition: DefinitionV2<I>,
+    input: I,
+    policyIn: RoutingPolicy,
+    opts: DecideOptionsV2 = {},
+    requiredNativeConfidence: readonly string[] = [],
+    observe?: ObserveDecision,
+  ): Promise<DecisionResult> => {
     const deadlineMs = opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
     const attempts: AttemptV2[] = [],
       requestIds: Record<string, string> = {};
+    function recordAttempt(attempt: AttemptV2, index: number, skipped = false): void {
+      attempts.push(attempt);
+      observe?.(skipped ? "urim.skip" : "urim.attempt", {
+        "urim.tier.index": index,
+        "urim.attempt.outcome":
+          skipped || attempt.error === undefined ? attempt.outcome : telemetryErrorCode(attempt.error.type),
+        "urim.attempt.adapter_entered": attempt.timing?.dispatchStarted ?? false,
+      });
+    }
     let routing: RoutingTraceV2 | undefined;
     const finish = (result: DecisionResult): DecisionResult =>
       routing === undefined ? result : deepFreeze({ ...result, routing });
@@ -333,13 +385,23 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       return fail({ type: "invalid_input", message: "deadlineMs must be finite and positive" });
     if (!allowedDeadline(deadlineMs))
       return fail({ type: "lock_violation", message: "per-call deadline cannot widen the pinned default" });
-    const preparation = prepare(definition, input, policyIn);
+    const preparation = prepare(definition, input, policyIn, requiredNativeConfidence);
     if (!preparation.ok) return fail(preparation.error);
     const { def, policy, contractHash, compiled, emitted } = preparation;
     const route = routeChoice(preparation, opts.routingContext);
     routing = route?.trace;
-    if (route?.error !== undefined) return fail(route.error);
     const tierIndex = (id: string) => def.tiers.findIndex((tier) => tier.id === id);
+    if (observe !== undefined && routing !== undefined) {
+      for (const skip of routing.skipped) {
+        const index = tierIndex(skip.tierId);
+        observe("urim.skip", {
+          ...(index < 0 ? {} : { "urim.tier.index": index }),
+          "urim.attempt.outcome": "skipped_unsupported",
+          "urim.attempt.adapter_entered": false,
+        });
+      }
+    }
+    if (route?.error !== undefined) return fail(route.error);
     const seen = new Set<number>();
     const fallback = (reason: ErrorV2["type"] | undefined): string | undefined =>
       policy.selection?.onFailure.find((step) => step.reason === reason)?.tierId;
@@ -366,19 +428,32 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       const target = fallback(last?.error?.type);
       return target === undefined ? -1 : tierIndex(target);
     };
+    let nextFallback: { from: number; reason: ErrorV2["type"] } | undefined;
     for (let i = initial; i >= 0 && i < def.tiers.length && !seen.has(i); i = advance(i)) {
       const tier = def.tiers[i]!;
       seen.add(i);
       if (cancelled()) return fail({ type: "cancelled", message: "aborted" });
       if (!pins()) return fail({ type: "lock_violation", message: "execution pins changed" });
+      if (observe !== undefined && nextFallback !== undefined) {
+        observe("urim.fallback", {
+          "urim.fallback.from_index": nextFallback.from,
+          "urim.fallback.to_index": i,
+          "urim.fallback.reason": telemetryErrorCode(nextFallback.reason),
+        });
+        nextFallback = undefined;
+      }
       const c = compiled[i]!;
       if (!c.ok) {
-        attempts.push({
-          tier: tier.id,
-          outcome: "skipped_unsupported",
-          latencyMs: 0,
-          error: c.error,
-        });
+        recordAttempt(
+          {
+            tier: tier.id,
+            outcome: "skipped_unsupported",
+            latencyMs: 0,
+            error: c.error,
+          },
+          i,
+          true,
+        );
         continue;
       }
       const adapter = adapterFor(tier.provider);
@@ -411,23 +486,28 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
           message: "known estimated exposure exceeds configured cap",
           tier: tier.id,
         };
-        attempts.push({
-          tier: tier.id,
-          outcome: "skipped_budget",
-          latencyMs: 0,
-          error,
-          capability: c.compiled.capability,
-          cost: costTraceV2(policy.cost, quote, before, false),
-          timing: {
-            allocationMs: allocation ?? null,
-            totalRemainingMs: remaining ?? null,
-            effectiveTimeoutMs: effective ?? null,
-            timeoutScope: null,
-            dispatchStarted: false,
+        recordAttempt(
+          {
+            tier: tier.id,
+            outcome: "skipped_budget",
+            latencyMs: 0,
+            error,
+            capability: c.compiled.capability,
+            cost: costTraceV2(policy.cost, quote, before, false),
+            timing: {
+              allocationMs: allocation ?? null,
+              totalRemainingMs: remaining ?? null,
+              effectiveTimeoutMs: effective ?? null,
+              timeoutScope: null,
+              dispatchStarted: false,
+            },
           },
-        });
+          i,
+          true,
+        );
         last = fail(error);
         if (!continues("budget")) return last;
+        if (observe !== undefined) nextFallback = { from: i, reason: "budget" };
         continue;
       }
       const credentialOverride = credentials.has(tier.provider);
@@ -507,6 +587,31 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         microsoftDecisions,
       };
       let decoded = sent.ok ? decodeReplyV2(c.compiled.request, tier, sent.reply, decodeOptions) : null;
+      if (decoded?.ok && requiredNativeConfidence.length > 0) {
+        const outcomes = decoded.projection.outcomes;
+        const missing = requiredNativeConfidence.find(
+          (questionId) =>
+            !outcomes.some(
+              (outcome) =>
+                outcome.id === questionId &&
+                outcome.status === "answered" &&
+                outcome.answer.confidence.source === "native" &&
+                outcome.answer.confidence.nativeValue !== null,
+            ),
+        );
+        if (missing !== undefined) {
+          decoded = {
+            ...decoded,
+            ok: false,
+            projection: null,
+            error: {
+              type: "nonconformant_response",
+              tier: tier.id,
+              message: `native confidence missing for "${missing}"`,
+            },
+          };
+        }
+      }
       const quality =
         decoded?.projection === null || decoded === null
           ? null
@@ -523,32 +628,35 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         decoded === null ? (sent.ok ? null : asData(sent.error)) : decoded.ok ? null : decoded.error;
       const rid = decoded?.requestId ?? (sent.ok ? undefined : sent.error.requestId);
       if (rid !== undefined && rid !== null) requestIds[tier.id] = rid;
-      attempts.push({
-        tier: tier.id,
-        outcome: error?.type ?? "ok",
-        latencyMs,
-        capability: c.compiled.capability,
-        timing: {
-          allocationMs: allocation ?? null,
-          totalRemainingMs: remaining ?? null,
-          effectiveTimeoutMs: effective ?? null,
-          timeoutScope:
-            error?.type === "timeout"
-              ? timerFired
-                ? allocationBinds
-                  ? "attempt"
-                  : "total"
-                : "transport"
-              : null,
-          dispatchStarted,
+      recordAttempt(
+        {
+          tier: tier.id,
+          outcome: error?.type ?? "ok",
+          latencyMs,
+          capability: c.compiled.capability,
+          timing: {
+            allocationMs: allocation ?? null,
+            totalRemainingMs: remaining ?? null,
+            effectiveTimeoutMs: effective ?? null,
+            timeoutScope:
+              error?.type === "timeout"
+                ? timerFired
+                  ? allocationBinds
+                    ? "attempt"
+                    : "total"
+                  : "transport"
+                : null,
+            dispatchStarted,
+          },
+          ...(policy.cost === undefined || quote === undefined
+            ? {}
+            : { cost: costTraceV2(policy.cost, quote, before, dispatchStarted) }),
+          ...(error === null ? {} : { error }),
+          ...(quality === null ? {} : { assessments: quality.assessments }),
+          ...(decoded?.projection == null ? {} : { projection: decoded.projection }),
         },
-        ...(policy.cost === undefined || quote === undefined
-          ? {}
-          : { cost: costTraceV2(policy.cost, quote, before, dispatchStarted) }),
-        ...(error === null ? {} : { error }),
-        ...(quality === null ? {} : { assessments: quality.assessments }),
-        ...(decoded?.projection == null ? {} : { projection: decoded.projection }),
-      });
+        i,
+      );
       if (decoded?.projection != null) {
         const snapshot = decoded;
         rejected = () =>
@@ -568,6 +676,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       } else last = fail(error!);
       if (last.ok) return last;
       if (error === null || !isFailureReason(error.type) || !continues(error.type)) return last;
+      if (observe !== undefined) nextFallback = { from: i, reason: error.type };
     }
     if (last && !last.ok && last.error.type === "budget") return last;
     return last && !last.ok && last.error.type === "acceptance_failed"
@@ -601,9 +710,25 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     }
     return result;
   };
-  const client: ClientV2 = {
+  const decideAndSettle = async <I,>(
+    def: DefinitionV2<I>,
+    input: I,
+    policy: RoutingPolicy,
+    opts?: DecideOptionsV2,
+    requiredNativeConfidence?: readonly string[],
+    observe?: ObserveDecision,
+  ): Promise<DecisionResult> =>
+    settle(await core(def, input, policy, opts, requiredNativeConfidence, observe));
+
+  const client = {
     emit: (def, policy) => emitV2(def, policy, bindings()),
-    explain(definition, input, policyIn, opts = {}) {
+    explain<I>(
+      definition: DefinitionV2<I>,
+      input: I,
+      policyIn: RoutingPolicy,
+      opts: Pick<DecideOptionsV2, "deadlineMs" | "routingContext"> = {},
+      requiredNativeConfidence: readonly string[] = [],
+    ): ExecutionPlan {
       const deadlineMs = opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
       if (
         deadlineMs !== undefined &&
@@ -618,7 +743,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
           ok: false,
           error: { type: "lock_violation", message: "per-call deadline cannot widen the pinned default" },
         };
-      const p = prepare(definition, input, policyIn);
+      const p = prepare(definition, input, policyIn, requiredNativeConfidence);
       if (!p.ok) return p;
       const route = routeChoice(p, opts.routingContext);
       if (route?.error !== undefined)
@@ -641,12 +766,16 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         ...(route === undefined ? {} : { routing: route.trace }),
       });
     },
-    async decide(def, input, policy, opts) {
-      return settle(await core(def, input, policy, opts));
+    decide(def, input, policy, opts) {
+      return decideAndSettle(def, input, policy, opts);
     },
     async flush() {
       while (pending.size) await Promise.allSettled([...pending]);
     },
+  } satisfies ClientV2;
+  return {
+    client,
+    decide: decideAndSettle,
+    settle,
   };
-  return { client, settle };
 }

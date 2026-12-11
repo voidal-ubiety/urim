@@ -89,7 +89,7 @@ def _profile_ok(v: Any) -> bool:
     kinds = get("question_kinds")
     sources = v.get("sources")
     return (
-        set(v) == keys
+        keys - {json_name("native_choice_confidence")} <= set(v) <= keys
         and all(isinstance(v.get(k), str) and v[k] for k in ("id", "revision", "provider", "model"))
         and v.get("profile") == CapabilityProfileVersion.POC_1.value
         and get("adapter_revision") == RequestAdapterRevision.REQUEST_1.value
@@ -97,6 +97,7 @@ def _profile_ok(v: Any) -> bool:
         and _safe_url(v.get("endpoint"))
         and (get("api_version") is None or (isinstance(get("api_version"), str) and bool(get("api_version"))))
         and _headers(get("feature_headers")) is not None
+        and (json_name("native_choice_confidence") not in v or type(get("native_choice_confidence")) is bool)
         and v.get("support") in ("supported", "unsupported", "unknown")
         and isinstance(kinds, list)
         and all(q in ("binary", "choice", "ordinal") for q in kinds)

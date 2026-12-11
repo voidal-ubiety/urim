@@ -10,6 +10,8 @@ npm `0.1.0-alpha.1` (tag `alpha`) and PyPI `0.1.0a1`.
 
 - Typed ordered questions and declarative routing with `UrimClient` in both ports, including zero-send planning and explicit fallback.
 - Paired offline examples for Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions.
+- Development-mode DecisionFlow packs compatible choice questions, resolves a typed disposition locally and retries the whole group on eligible fallback. Production flow execution requires graph-bound locks.
+- Optional OpenTelemetry integration uses the application's tracer and active context.
 - The CLI retains `urim providers` and help. The record-only `emit` and `fit` commands were removed.
 
 - Opt-in Microsoft-Decision-1.1 adapter for existing Foundry deployments with API-key or Entra authentication.

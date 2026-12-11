@@ -111,7 +111,15 @@ cmd_pack_check() {
   in_dir "$tmp/ts" npm install --silent --no-audit --no-fund "$archive"
   step "offline example (ts)"
   in_dir "$tmp/ts" node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
     import { canonicalize, sha256, CONFIDENCE_RULE } from "@voidal-ubiety/urim";
+    import { openTelemetry } from "@voidal-ubiety/urim/telemetry";
+    const manifest = JSON.parse(readFileSync("node_modules/@voidal-ubiety/urim/package.json", "utf8"));
+    const runtime = ["dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta"]
+      .flatMap(key => Object.keys(manifest[key] ?? {}));
+    assert.ok(!runtime.some(name => name.startsWith("@opentelemetry/")));
+    assert.equal(typeof openTelemetry, "function");
     const h = sha256(canonicalize({ b: 1, a: [2, 3] }));
     if (!h.startsWith("sha256:") || !CONFIDENCE_RULE) process.exit(1);
     console.log("ts ok", h);'
@@ -122,7 +130,15 @@ cmd_pack_check() {
   if [ "${DEV_DRY_RUN:-}" != 1 ]; then "$tmp/venv/bin/python" -m pip install -q --no-index "$tmp"/py-dist/urim-*.whl; fi
   step "offline example (py)"
   in_dir "$tmp" "$tmp/venv/bin/python" -c '
+from importlib.metadata import metadata
 import urim
+from urim.telemetry import open_telemetry
+package = metadata("urim")
+assert "telemetry" not in (package.get_all("Provides-Extra") or [])
+for requirement in package.get_all("Requires-Dist") or []:
+    if requirement.lower().startswith("opentelemetry"):
+        assert requirement.partition(";")[2].strip() == "extra == \"dev\""
+assert callable(open_telemetry)
 h = urim.sha256(urim.canonicalize({"b": 1, "a": [2, 3]}))
 assert h.startswith("sha256:") and urim.CONFIDENCE_RULE
 print("py ok", h)'

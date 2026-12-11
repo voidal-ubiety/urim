@@ -5,20 +5,25 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, TypeVar, Unpack, overload
 
 from .adapters import http_adapter
 from .boundary import to_json
 from .decision_definition import DefinitionV2, OrderedDefinition, define_decision_v2
+from .decision_flow import DecisionFlow, FlowPlan, FlowPlanSuccess, FlowResult
+from .decision_observer import DecisionTelemetry, ObserveDecision
 from .decision_types import DecisionResult, ErrorV2, ExecutionPlan, ExecutionPlanFailureV2, FailureV2
 from .define import tier
 from .descriptors import DESCRIPTORS, ORDERED_HTTP_PROVIDERS
 from .envelope_reader import json_v2
-from .errors import Issue, UrimError, invalid_definition
+from .errors import ErrorCode, Issue, UrimError, invalid_definition
 from .execution import AdapterV2, ClientV2, RegistrationV2, SettledV2
 from .execution_lock import EmittedV2, ExecutionLock, HookIds
 from .routing import RoutingPolicy
 from .types import ABSENT, QuestionType, Tier, _Absent
+from .vocabulary import ClientMode
+
+_Disposition = TypeVar("_Disposition", bound=str)
 
 _QUESTION_TYPES: dict[str, QuestionType] = {
     "binary": "noul",
@@ -48,6 +53,7 @@ class UrimClient:
         self,
         *,
         routing: RoutingPolicy | Mapping[str, Any],
+        telemetry: DecisionTelemetry | None = None,
         credentials: Mapping[str, str] | None = None,
         adapters: Sequence[AdapterV2] | None = None,
         env: Mapping[str, str] | None = None,
@@ -55,6 +61,8 @@ class UrimClient:
         **options: Unpack[_ClientOptions],
     ) -> None:
         self._routing = RoutingPolicy.from_json(to_json(routing))
+        self._telemetry = telemetry
+        self._production = options.get("mode") == ClientMode.PROD.value
         self._registered: dict[int, tuple[DefinitionV2 | OrderedDefinition, DefinitionV2]] = {}
         bound_registrations = []
         for registration in registrations:
@@ -110,8 +118,20 @@ class UrimClient:
         )
 
     def emit(self, definition: DefinitionV2 | OrderedDefinition) -> EmittedV2:
+        if isinstance(definition, DecisionFlow):
+            raise UrimError(ErrorCode.LOCK_VIOLATION.value, "flow execution locks are unavailable")
         return self._engine.emit(self._bind(definition), self._routing)
 
+    @overload
+    def explain(
+        self,
+        definition: DecisionFlow[Any],
+        input: Any,
+        *,
+        deadline_ms: float | _Absent | None = ABSENT,
+        routing_context: Mapping[str, Any] | None = None,
+    ) -> FlowPlan: ...
+    @overload
     def explain(
         self,
         definition: DefinitionV2 | OrderedDefinition,
@@ -119,15 +139,51 @@ class UrimClient:
         *,
         deadline_ms: float | _Absent | None = ABSENT,
         routing_context: Mapping[str, Any] | None = None,
-    ) -> ExecutionPlan:
+    ) -> ExecutionPlan: ...
+    def explain(
+        self,
+        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        input: Any,
+        *,
+        deadline_ms: float | _Absent | None = ABSENT,
+        routing_context: Mapping[str, Any] | None = None,
+    ) -> ExecutionPlan | FlowPlan:
         try:
-            bound = self._bind(definition)
+            bound = self._bind_call(definition)
         except UrimError as error:
             return ExecutionPlanFailureV2(False, ErrorV2(error.type, error.message))
-        return self._engine.explain(
-            bound, input, self._routing, deadline_ms=deadline_ms, routing_context=routing_context
+        requirements = definition._required_native_confidence if isinstance(definition, DecisionFlow) else ()
+        plan = self._engine.explain(
+            bound,
+            input,
+            self._routing,
+            deadline_ms=deadline_ms,
+            routing_context=routing_context,
+            _required_native_confidence=requirements,
         )
+        if isinstance(definition, DecisionFlow) and plan.ok:
+            return FlowPlanSuccess(
+                True,
+                plan.contract,
+                plan.deadline_ms,
+                plan.assumption,
+                plan.steps,
+                plan.routing,
+                packed_question_ids=definition.packed_question_ids,
+            )
+        return plan
 
+    @overload
+    async def decide(
+        self,
+        definition: DecisionFlow[_Disposition],
+        input: Any,
+        *,
+        routing_context: Mapping[str, Any] | None = None,
+        cancel: asyncio.Event | None = None,
+        deadline_ms: float | _Absent | None = ABSENT,
+    ) -> FlowResult[_Disposition]: ...
+    @overload
     async def decide(
         self,
         definition: DefinitionV2 | OrderedDefinition,
@@ -136,7 +192,47 @@ class UrimClient:
         routing_context: Mapping[str, Any] | None = None,
         cancel: asyncio.Event | None = None,
         deadline_ms: float | _Absent | None = ABSENT,
-    ) -> DecisionResult:
+    ) -> DecisionResult: ...
+    async def decide(
+        self,
+        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        input: Any,
+        *,
+        routing_context: Mapping[str, Any] | None = None,
+        cancel: asyncio.Event | None = None,
+        deadline_ms: float | _Absent | None = ABSENT,
+    ) -> DecisionResult | FlowResult[Any]:
+        if self._telemetry is None:
+            return await self._decide(
+                definition,
+                input,
+                routing_context=routing_context,
+                cancel=cancel,
+                deadline_ms=deadline_ms,
+            )
+
+        async def decide(observe: ObserveDecision | None) -> DecisionResult | FlowResult[Any]:
+            return await self._decide(
+                definition,
+                input,
+                routing_context=routing_context,
+                cancel=cancel,
+                deadline_ms=deadline_ms,
+                observe=observe,
+            )
+
+        return await self._telemetry.run(decide)
+
+    async def _decide(
+        self,
+        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        input: Any,
+        *,
+        routing_context: Mapping[str, Any] | None,
+        cancel: asyncio.Event | None,
+        deadline_ms: float | _Absent | None,
+        observe: ObserveDecision | None = None,
+    ) -> DecisionResult | FlowResult[Any]:
         if routing_context is not None and (
             not isinstance(routing_context, Mapping) or not json_v2(dict(routing_context))
         ):
@@ -144,17 +240,35 @@ class UrimClient:
                 FailureV2(False, None, ErrorV2("invalid_input", "routing_context must be a JSON object"), ())
             )
         try:
-            bound = self._bind(definition)
+            bound = self._bind_call(definition)
         except UrimError as error:
             return self._engine._settle(FailureV2(False, None, ErrorV2(error.type, error.message), ()))
-        return await self._engine.decide(
+        requirements = definition._required_native_confidence if isinstance(definition, DecisionFlow) else ()
+        result = await self._engine._decide_and_settle(
             bound,
             input,
             self._routing,
             cancel=cancel,
             deadline_ms=deadline_ms,
             routing_context=routing_context,
+            _required_native_confidence=requirements,
+            observe=observe,
         )
+
+        return definition._resolve(result) if isinstance(definition, DecisionFlow) else result
+
+    def _bind_call(self, definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any]) -> DefinitionV2:
+        if isinstance(definition, DecisionFlow):
+            if self._production:
+                raise UrimError(
+                    ErrorCode.LOCK_VIOLATION.value, "production decision flows require graph-bound execution locks"
+                )
+            if self._routing.acceptance == "partial":
+                raise invalid_definition(
+                    [Issue("routing.acceptance", "decision flows require strict group acceptance")]
+                )
+            return self._bind(definition._definition)
+        return self._bind(definition)
 
     async def flush(self) -> None:
         await self._engine.flush()

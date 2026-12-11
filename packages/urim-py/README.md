@@ -27,6 +27,9 @@ print(answer.selected_option_id if answer else None)  # billing
 
 The standalone example prints `billing 1; auth 401 1`. Its second invocation demonstrates terminal authentication failure. `client.explain()` returns a plan without sending a request.
 
+The current source also supports grouped choice decisions with `FlowBranch` and `define_decision_flow`. Use the same client to read a typed disposition and the selected path.
+See [Decision flows](../DECISIONS.md#decision-flows).
+
 ## Evaluate providers
 
 The alpha has offline examples for Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions. The examples use scripted replies. Live access depends on your provider account.
@@ -36,3 +39,5 @@ Set credentials when you create the client. An explicit provider credential over
 The main entry point is `urim`. Install the `httpx` extra for HTTP adapters and the `pydantic` extra to adapt Pydantic input schemas.
 
 Run `urim --help` or `python -m urim --help` for the `providers` command, which generates constants from a registry JSON file. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
+
+See [OpenTelemetry tracing](https://github.com/voidal-ubiety/urim/blob/main/packages/TELEMETRY.md) for the optional client integration.

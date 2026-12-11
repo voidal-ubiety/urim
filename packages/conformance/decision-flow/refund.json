@@ -1,0 +1,33 @@
+{
+  "contract": "support.refund-triage",
+  "ticket": { "text": "Please refund this invoice to a different account." },
+  "questions": {
+    "ticket_kind": {
+      "instructions": "What is the main purpose of the ticket?",
+      "options": {
+        "payment": "A payment or card issue other than requesting a refund.",
+        "refund": "A request for a refund.",
+        "other": "Any other support request."
+      }
+    },
+    "card_status": {
+      "instructions": "Does the ticket explicitly report a stolen card?",
+      "options": {
+        "reported_stolen": "The ticket explicitly reports a stolen card.",
+        "no_report": "The ticket contains no such report."
+      }
+    },
+    "refund_destination": {
+      "instructions": "Where does the ticket ask for funds to be returned?",
+      "options": {
+        "original": "Explicitly to the original payment method.",
+        "changed": "Explicitly to a different account or payment method.",
+        "unspecified": "The destination is unknown or irrelevant."
+      }
+    }
+  },
+  "targets": {
+    "jev": { "model": "jev-latest", "endpoint": "https://api.typesafe.ai/v1/systemone" },
+    "openai": { "model": "gpt-6-luna", "endpoint": "https://api.openai.com/v1/decisions" }
+  }
+}

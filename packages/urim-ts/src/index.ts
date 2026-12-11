@@ -47,3 +47,5 @@ export * from "./vocabulary.ts";
 export { UrimClient, type UrimClientOptions, type OrderedDecideOptions } from "./ordered-client.ts";
 export { RoutingPolicy } from "./routing-policy.ts";
 export type { RoutingFallback, RoutingRule, RoutingSelection, RoutingTarget } from "./routing.ts";
+
+export { FlowBranch, defineDecisionFlow, type DecisionFlow, type FlowResult, type FlowPlan, type FlowStep } from "./decision-flow.ts";

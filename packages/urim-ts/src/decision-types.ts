@@ -25,6 +25,7 @@ export type CapabilityProfile = {
   readonly endpoint: string;
   readonly apiVersion: string | null;
   readonly featureHeaders: Readonly<Record<string, string>>;
+  readonly nativeChoiceConfidence?: boolean;
   readonly support: "supported" | "unsupported" | "unknown";
   readonly questionKinds: readonly Question["kind"][];
   readonly maxQuestions: number | null;
@@ -148,7 +149,11 @@ export type DecodedReplyV2 = DecodedBase &
 export type RoutingTraceV2 = {
   readonly ruleId: string | null;
   readonly primaryTierId: string | null;
-  readonly skipped: readonly { readonly tierId: string; readonly reason: "unsupported" }[];
+  readonly skipped: readonly {
+    readonly tierId: string;
+    readonly reason: "unsupported";
+    readonly message?: string;
+  }[];
 };
 export type DecisionResult = { readonly routing?: RoutingTraceV2 } & (
   | {
@@ -241,6 +246,7 @@ export type PlanStep = {
   readonly action: "call" | "skip_budget" | "stop_budget" | "skip_unsupported";
   readonly timeoutMs: number | null;
   readonly cost?: CostTraceV2;
+  readonly error?: ErrorV2;
   readonly onFailure?: readonly FailureBranch[];
 };
 export type ExecutionPlan = { readonly routing?: RoutingTraceV2 } & (
