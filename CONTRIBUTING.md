@@ -55,6 +55,13 @@ the tests for `scripts/dev`. CI (`.github/workflows/ci.yml`) runs the same scrip
   pydantic and httpx (Python) are optional extras. Dependencies come only from the npm registry and
   PyPI, and `packages/urim-ts/package-lock.json` is committed.
 
+## Code layout
+
+Write object literals and dictionaries with three or more fields on multiple lines, one field per line.
+Use the same layout for TypeScript object types and Python constructors with three or more named arguments.
+One or two short fields can stay inline. In examples and tests, separate setup, execution, and assertions
+with a blank line where it helps readers follow the steps. Keep adjacent checks for the same condition together.
+
 ## Pull request checklist
 
 - [ ] `packages/check.sh` passes locally under Python 3.11 and 3.13.

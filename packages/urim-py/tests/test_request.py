@@ -124,7 +124,10 @@ def test_capability_rejection(patch):
 def test_conditional_scopes():
     t, d, p = setup(seed())
     conditional = replace(
-        p, revision="conditional", api_version="test-v2", feature_headers={"X-Feature-Mode": "enabled"}
+        p,
+        revision="conditional",
+        api_version="test-v2",
+        feature_headers={"X-Feature-Mode": "enabled"},
     )
     good = dict(
         capability=conditional,
@@ -229,7 +232,15 @@ def test_snapshots():
     request = seed()
     criteria = BinaryCriteria(yes="before", no="n")
     request = replace(
-        request, family="systemone", questions=(BinaryQuestion(id="flag", instructions="flag", criteria=criteria),)
+        request,
+        family="systemone",
+        questions=(
+            BinaryQuestion(
+                id="flag",
+                instructions="flag",
+                criteria=criteria,
+            ),
+        ),
     )
     t, d, p = setup(request)
     state = {"text": "before"}
@@ -274,7 +285,12 @@ def test_opaque_ids_tiers_and_definitions():
     assert not compile_request_v2(bad, t.id, {}, capability=p, endpoint=p.endpoint).ok
     for questions in [(request.questions[0], request.questions[0]), (replace(request.questions[0], id=False),)]:
         with pytest.raises(Exception) as error:
-            define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=questions)
+            define_decision_v2(
+                contract=d.contract,
+                tiers=d.tiers,
+                input=d.input,
+                questions=questions,
+            )
         assert error.value.type == "invalid_definition"
 
 
@@ -292,11 +308,24 @@ def test_lower_and_common_bounds():
         qs = tuple(replace(base, id=str(i)) for i in range(n))
         if valid:
             assert (
-                len(define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs).questions) == n
+                len(
+                    define_decision_v2(
+                        contract=d.contract,
+                        tiers=d.tiers,
+                        input=d.input,
+                        questions=qs,
+                    ).questions
+                )
+                == n
             )
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs)
+                define_decision_v2(
+                    contract=d.contract,
+                    tiers=d.tiers,
+                    input=d.input,
+                    questions=qs,
+                )
             assert error.value.type == "invalid_definition"
     for kind, n, valid in [
         ("choice", 255, True),
@@ -307,15 +336,33 @@ def test_lower_and_common_bounds():
     ]:
         options = tuple(QuestionOption(str(i), "d") for i in range(n))
         q = (
-            ChoiceQuestion(id="q", instructions="q", options=options)
+            ChoiceQuestion(
+                id="q",
+                instructions="q",
+                options=options,
+            )
             if kind == "choice"
-            else OrdinalQuestion(id="q", instructions="q", levels=options)
+            else OrdinalQuestion(
+                id="q",
+                instructions="q",
+                levels=options,
+            )
         )
         if valid:
-            assert define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q]).questions
+            assert define_decision_v2(
+                contract=d.contract,
+                tiers=d.tiers,
+                input=d.input,
+                questions=[q],
+            ).questions
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q])
+                define_decision_v2(
+                    contract=d.contract,
+                    tiers=d.tiers,
+                    input=d.input,
+                    questions=[q],
+                )
             assert error.value.type == "invalid_definition"
 
 
@@ -325,4 +372,11 @@ def test_null_selections_and_unicode_text_units():
     assert compile_request_v2(d, t.id, {}, capability=p, endpoint=p.endpoint).ok
     t, d, p = setup(seed())
     for kwargs in [{"acceptance": None}, {"capture_raw": None}]:
-        assert not compile_request_v2(d, t.id, {}, capability=p, endpoint=p.endpoint, **kwargs).ok
+        assert not compile_request_v2(
+            d,
+            t.id,
+            {},
+            capability=p,
+            endpoint=p.endpoint,
+            **kwargs,
+        ).ok

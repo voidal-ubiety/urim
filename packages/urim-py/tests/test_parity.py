@@ -27,7 +27,11 @@ def test_legacy_decider_aliases_accept_echoes_and_known_versioned_replies():
     for family in ("pplx-decider", "pplx-decider-flash"):
         alias = family + "-latest"
         pplx = tier(
-            provider="perplexity", model=alias, version="1.2", camp="systemone", question_types=["noul", "choice"]
+            provider="perplexity",
+            model=alias,
+            version="1.2",
+            camp="systemone",
+            question_types=["noul", "choice"],
         )
         for model in (alias, family + "-v1.2", family + "-v1.3"):
             assert isinstance(decode_reply(TRIAGE, pplx, WireReply(200, {}, {**body, "model": model})), DecodedOk)
@@ -64,7 +68,12 @@ def _plain(decoded):
             "model": decoded.model,
         }
     e = decoded.error
-    return {"ok": False, "type": e.type, "requestId": e.request_id, "retryAfterMs": e.retry_after_ms}
+    return {
+        "ok": False,
+        "type": e.type,
+        "requestId": e.request_id,
+        "retryAfterMs": e.retry_after_ms,
+    }
 
 
 @pytest.mark.parametrize("c", CODEC["decode"], ids=lambda c: c["name"])

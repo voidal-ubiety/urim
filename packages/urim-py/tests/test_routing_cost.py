@@ -46,7 +46,13 @@ async def test_attempt_allocation():
             {
                 "model": c.request.model,
                 "usage": {"input_tokens": 1, "output_tokens": 0},
-                "answers": [{"name": "flag", "type": "predicate", "probability": 0.9}],
+                "answers": [
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": 0.9,
+                    }
+                ],
             },
             0,
         )
@@ -110,7 +116,11 @@ async def test_unknown(reason):
         if reason == "missing_price"
         else {"currency": "EUR"}
         if reason == "currency_mismatch"
-        else {"per_call": ABSENT, "per_m_input_tokens": None, "per_m_output_tokens": 10}
+        else {
+            "per_call": ABSENT,
+            "per_m_input_tokens": None,
+            "per_m_output_tokens": 10,
+        }
     )
     p = prices(p, {d.tiers[0].id: patch})
     r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
@@ -132,7 +142,13 @@ async def test_explain_matches():
 
 def contextual_budget(primary_cost, second_reason):
     definition, policy, _ = setup()
-    third = urim.tier(provider="fixture-budget", model="mock", version="1", camp="systemone", question_types=["noul"])
+    third = urim.tier(
+        provider="fixture-budget",
+        model="mock",
+        version="1",
+        camp="systemone",
+        question_types=["noul"],
+    )
     definition = replace(definition, tiers=(*definition.tiers, third))
     a, b = (replace(t, quality=()) for t in policy.targets)
     c = replace(a, tier_id=third.id, capability=replace(a.capability, provider=third.provider, model=third.model))
@@ -172,12 +188,22 @@ def contextual_budget(primary_cost, second_reason):
             answers = (
                 {"flag": {"type": "noul", "noul": 0.9}}
                 if request.family == "systemone"
-                else [{"name": "flag", "type": "predicate", "probability": 0.9}]
+                else [
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": 0.9,
+                    }
+                ]
             )
             return WireReply(
                 200,
                 {},
-                {"model": request.model, "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 0}},
+                {
+                    "model": request.model,
+                    "answers": answers,
+                    "usage": {"input_tokens": 1, "output_tokens": 0},
+                },
                 0,
             )
 
@@ -232,7 +258,13 @@ async def test_budget_skip_and_stop():
             {
                 "model": c.request.model,
                 "usage": {"input_tokens": 1, "output_tokens": 0},
-                "answers": [{"name": "flag", "type": "predicate", "probability": 0.9}],
+                "answers": [
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": 0.9,
+                    }
+                ],
             },
             0,
         )

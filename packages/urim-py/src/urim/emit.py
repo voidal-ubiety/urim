@@ -22,7 +22,13 @@ def contract_document(d: Definition) -> dict[str, Any]:
         json_name("urim_contract"): 1,
         "contract": d.contract,
         "tiers": [
-            {"id": t.id, "provider": t.provider, "model": t.model, "version": t.version, "camp": t.camp}
+            {
+                "id": t.id,
+                "provider": t.provider,
+                "model": t.model,
+                "version": t.version,
+                "camp": t.camp,
+            }
             for t in d.tiers
         ],
         "input": d.input.to_json_schema(),
@@ -38,7 +44,12 @@ def contract_document(d: Definition) -> dict[str, Any]:
         # JS Array.sort on ASCII strings == Python sorted
         "failover": {"on": sorted(d.failover_on)},
         "thresholds": {
-            n: {"on": t.on, "default": t.default, "objective": to_json(t.objective)} for n, t in d.thresholds.items()
+            n: {
+                "on": t.on,
+                "default": t.default,
+                "objective": to_json(t.objective),
+            }
+            for n, t in d.thresholds.items()
         },
         "hooks": {"prepare": d.prepare is not None, "interpret": d.interpret is not None},
     }

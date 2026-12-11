@@ -48,24 +48,46 @@ def decide(client, d=TRIAGE, inp=INPUT, **kw):
 )
 def test_prod_startup_lock_problems(locks, pattern):
     with pytest.raises(UrimError, match=pattern) as e:
-        create_client(adapters=[fake_provider({})], mode="prod", decisions=[TRIAGE], locks=locks)
+        create_client(
+            adapters=[fake_provider({})],
+            mode="prod",
+            decisions=[TRIAGE],
+            locks=locks,
+        )
     assert e.value.type == "lock_violation"
 
 
 def test_prod_good_lock_starts_and_dev_needs_none():
-    create_client(adapters=[fake_provider({})], mode="prod", decisions=[TRIAGE], locks=[good_lock()])
+    create_client(
+        adapters=[fake_provider({})],
+        mode="prod",
+        decisions=[TRIAGE],
+        locks=[good_lock()],
+    )
     create_client(adapters=[], decisions=[TRIAGE])
 
 
 def test_prod_missing_adapter_is_startup_invalid_definition_naming_providers():
     with pytest.raises(UrimError) as e:
-        create_client(adapters=[], mode="prod", decisions=[TRIAGE], locks=[good_lock()])
+        create_client(
+            adapters=[],
+            mode="prod",
+            decisions=[TRIAGE],
+            locks=[good_lock()],
+        )
     assert e.value.type == "invalid_definition"
     assert "cloudflare" in e.value.message and "fake-systemone" in e.value.message
 
 
 def test_prod_unregistered_decision_abstains_with_lock_violation():
-    r = decide(create_client(adapters=[fake_provider({})], mode="prod", decisions=[], locks=[]))
+    r = decide(
+        create_client(
+            adapters=[fake_provider({})],
+            mode="prod",
+            decisions=[],
+            locks=[],
+        )
+    )
     assert not r.ok and r.error.type == "lock_violation"
 
 
@@ -121,7 +143,13 @@ def test_create_client_rejects_a_deadline_that_is_not_a_finite_number_above_0(ba
 
 def test_client_deadline_applies_when_the_call_sets_none():
     fake = fake_provider({JEV.id: [{"hang": True}], CLEF.id: [OK]})
-    r = decide(create_client(adapters=[fake], now=lambda: 0, deadline_ms=5))
+    r = decide(
+        create_client(
+            adapters=[fake],
+            now=lambda: 0,
+            deadline_ms=5,
+        )
+    )
     assert not r.ok and r.error.type == "all_tiers_failed"
     assert [a.outcome for a in r.attempts] == ["timeout", "timeout"]
     assert [c.tier_id for c in fake.calls] == [JEV.id]
@@ -129,7 +157,14 @@ def test_client_deadline_applies_when_the_call_sets_none():
 
 def test_per_call_deadline_overrides_the_client_default():
     fake = fake_provider({JEV.id: [OK]})
-    r = decide(create_client(adapters=[fake], now=lambda: 0, deadline_ms=1000), deadline_ms=0)
+    r = decide(
+        create_client(
+            adapters=[fake],
+            now=lambda: 0,
+            deadline_ms=1000,
+        ),
+        deadline_ms=0,
+    )
     assert not r.ok
     assert [a.outcome for a in r.attempts] == ["timeout", "timeout"]
     assert fake.calls == []
@@ -224,7 +259,11 @@ def test_decide_or_throw_raises_the_urim_error():
 
 
 def test_explain_uses_client_budget_and_prices_and_unknown_never_skips():
-    c = create_client(adapters=[], prices=PRICES, budget=Budget(0.002, "USD"))
+    c = create_client(
+        adapters=[],
+        prices=PRICES,
+        budget=Budget(0.002, "USD"),
+    )
     assert c.explain(TRIAGE).steps[0].action == "skip"
     plain = create_client(adapters=[], budget=Budget(0.0, "USD"))
     assert [s.action for s in plain.explain(TRIAGE, input=INPUT).steps] == ["call", "call"]  # no prices: unknown

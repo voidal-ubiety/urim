@@ -16,50 +16,16 @@ Follow the same support-ticket decision in [TypeScript](packages/conformance/fir
 | Public SDK exports | [index.ts](packages/urim-ts/src/index.ts) | [__init__.py](packages/urim-py/src/urim/__init__.py) |
 | Routing policy, including initial selection and fallback | [routing-policy.ts](packages/urim-ts/src/routing-policy.ts) | [routing.py](packages/urim-py/src/urim/routing.py) |
 
-The examples above target the source in this repository. The registry versions below have their own quickstarts.
+## Install the evaluation alpha
 
-## Install the published alpha
+These commands target the evaluation alpha once it is available in the registries.
 
-The published alpha is for offline evaluation. The quickstarts use a scripted provider and run without an API key.
-
-| SDK | Install | Quickstart |
+| SDK | Install | Guide |
 | --- | --- | --- |
-| TypeScript · Node.js 23.6+ | `npm install @voidal-ubiety/urim@0.0.1-alpha.1` | [TypeScript example](packages/urim-ts/README.md#quickstart-offline) |
-| Python · 3.11+ | `python -m pip install urim==0.0.1a1` | [Python example](packages/urim-py/README.md#quickstart-offline) |
+| TypeScript · Node.js 23.6+ | `npm install @voidal-ubiety/urim@0.1.0-alpha.1` | [TypeScript](packages/urim-ts/README.md) |
+| Python · 3.11+ | `python -m pip install urim==0.1.0a1` | [Python](packages/urim-py/README.md) |
 
-## Try an incident decision
-
-Should an on-call engineer be paged about a checkout failure? This JavaScript example uses a scripted reply with a probability of 0.95. For a binary answer, Urim converts that probability to a confidence of 0.9.
-
-```js
-import { createClient, defineDecision, fakeProvider, noul, tier } from "@voidal-ubiety/urim";
-
-const demo = tier({
-  provider: "openai", model: "demo", version: "1", camp: "decisions", questionTypes: ["noul"],
-});
-
-const triage = defineDecision({
-  contract: "incident-triage@1.0.0",
-  tiers: [demo],
-  input: {
-    parse: value => ({ ok: true, value }),
-    toJSONSchema: () => ({ type: "object" }),
-  },
-  questions: {
-    page: noul("Page the on-call engineer?", { yes: "Customers are affected", no: "No customer impact" }),
-  },
-  failover: { on: [] },
-  thresholds: {},
-});
-
-const answers = [{ type: "predicate", name: "page", probability: 0.95 }];
-const provider = fakeProvider({ [demo.id]: [{ body: { model: "demo", answers } }] });
-const client = createClient({ adapters: [provider] });
-
-const result = await client.decide(triage, { report: "Customers cannot check out" });
-if (!result.ok) throw result.error;
-console.log(result.value.page.value, result.value.page.confidence); // yes 0.9
-```
+The linked examples run with scripted replies. Both print `billing 1; auth 401 1`: one request selected Billing, then a separate request stopped at HTTP 401. The evaluation covers Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions with offline fixtures. Live access depends on your provider account.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0 license](LICENSE)
 

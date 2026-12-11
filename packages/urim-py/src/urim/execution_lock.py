@@ -166,7 +166,12 @@ def capture_execution_v2(
     if not json_v2(schema):
         raise UrimError("invalid_definition", "invalid input schema JSON")
     schema = deep_freeze(schema)
-    probe = define_decision_v2(contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema))
+    probe = define_decision_v2(
+        contract=d.contract,
+        tiers=d.tiers,
+        questions=d.questions,
+        input=_Identity(schema),
+    )
     pins = _pins(d, bindings.adapters)
     for tier, pin in zip(d.tiers, pins, strict=True):
         if pin[json_name("descriptor_hash")] is None:
@@ -346,7 +351,9 @@ def create_execution_lock(emitted: EmittedV2) -> ExecutionLock:
     ):
         _bad("cannot lock an unbound or corrupt execution")
     value = _data(
-        lock=2, contract=LockContractV2(emitted.document["contract"], emitted.hash), execution=emitted.document
+        lock=2,
+        contract=LockContractV2(emitted.document["contract"], emitted.hash),
+        execution=emitted.document,
     )
     result = parse_execution_lock(value)
     if not result.ok:

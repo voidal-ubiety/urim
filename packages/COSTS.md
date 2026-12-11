@@ -10,11 +10,20 @@ optional `RoutingPolicy.cost` and per-target `timeoutMs`:
 ```ts
 const policy = {
   targets: [
-    { tierId: primary.id, capability: primaryProfile, timeoutMs: 200 },
+    {
+      tierId: primary.id,
+      capability: primaryProfile,
+      timeoutMs: 200,
+    },
     { tierId: secondary.id, capability: secondaryProfile },
   ],
   on: ["timeout", "provider_unavailable", "acceptance_failed", "budget"],
-  cost: { mode: "total_estimated_exposure", maxCost: 0.10, currency: "USD", prices: datedPriceTable },
+  cost: {
+    mode: "total_estimated_exposure",
+    maxCost: 0.1,
+    currency: "USD",
+    prices: datedPriceTable,
+  },
 };
 const plan = clientV2.explain(decisionV2, inputValue, policy, { deadlineMs: 1500 });
 const result = await clientV2.decide(decisionV2, inputValue, policy, { deadlineMs: 1500 });

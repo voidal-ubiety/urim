@@ -15,7 +15,13 @@ def run(*args: str, dry: bool = True, **env: str) -> subprocess.CompletedProcess
     full_env.update(env)
     if dry:
         full_env["DEV_DRY_RUN"] = "1"
-    return subprocess.run([str(SCRIPT), *args], check=False, capture_output=True, text=True, env=full_env)
+    return subprocess.run(
+        [str(SCRIPT), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=full_env,
+    )
 
 
 @pytest.mark.parametrize("args", [(), ("help",), ("--help",), ("-h",)])
@@ -90,6 +96,7 @@ def test_pack_check_dry_run() -> None:
     assert r.returncode == 0
     assert "npm pack --json" in r.stdout and "wheel" in r.stdout
     assert "<npm-reported-filename>" in r.stdout
+    assert "packages/conformance/cli.py" in r.stdout
 
 
 @pytest.mark.parametrize("pack_status", [0, 23])

@@ -5,17 +5,27 @@ export type Camp = "systemone" | "decisions";
 export type QuestionType = "noul" | "choice" | "score";
 
 export type Tier = {
-  readonly id: string; readonly provider: string; readonly model: string; readonly version: string;
-  readonly camp: Camp; readonly questionTypes: readonly QuestionType[];
+  readonly id: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly version: string;
+  readonly camp: Camp;
+  readonly questionTypes: readonly QuestionType[];
 };
 
 export type Question<L extends string = string> = {
-  readonly type: QuestionType; readonly prompt: string; readonly options: Readonly<Record<L, string>>;
+  readonly type: QuestionType;
+  readonly prompt: string;
+  readonly options: Readonly<Record<L, string>>;
 };
 export type Questions = Readonly<Record<string, Question>>;
 
 export type Objective = Readonly<{ minPrecision?: number; escalationRate?: number }>;
-export type Threshold = { readonly on: string; readonly default: number | null; readonly objective: Objective };
+export type Threshold = {
+  readonly on: string;
+  readonly default: number | null;
+  readonly objective: Objective;
+};
 
 /** Internal schema barrier (D9): Zod is adapted to this later; nothing else in the core sees Zod. */
 export type SchemaAdapter<I> = {
@@ -29,7 +39,12 @@ export type LabelOf<Qn> = Qn extends Question<infer L> ? L : string;
 export type AnswersOf<Q extends Questions> = { readonly [K in keyof Q]: Answer<LabelOf<Q[K]>> };
 export type CutsOf<Th extends Thresholds> = { readonly [K in keyof Th]: Cut };
 
-export type Definition<I = unknown, Q extends Questions = Questions, Th extends Thresholds = Thresholds, T = unknown> = {
+export type Definition<
+  I = unknown,
+  Q extends Questions = Questions,
+  Th extends Thresholds = Thresholds,
+  T = unknown,
+> = {
   readonly contract: string;
   readonly tiers: readonly Tier[];
   readonly input: SchemaAdapter<I>;
@@ -46,13 +61,23 @@ export type Definition<I = unknown, Q extends Questions = Questions, Th extends 
 };
 
 export type PriceTable = {
-  readonly id: string; readonly asOf: string; readonly url: string;
+  readonly id: string;
+  readonly asOf: string;
+  readonly url: string;
   /** perCall: flat estimate (pre-call budget planning). perMInputTokens/perMOutputTokens: price per 1M tokens,
    *  used before the call (estimateInputTokens) and after it (reported usage). null = vendor publishes no price (never invented). */
-  readonly entries: Readonly<Record<string, {
-    readonly perCall?: number; readonly perMInputTokens?: number | null; readonly perMOutputTokens?: number | null;
-    readonly currency: string; readonly source?: string | null;
-  }>>;
+  readonly entries: Readonly<
+    Record<
+      string,
+      {
+        readonly perCall?: number;
+        readonly perMInputTokens?: number | null;
+        readonly perMOutputTokens?: number | null;
+        readonly currency: string;
+        readonly source?: string | null;
+      }
+    >
+  >;
 };
 /** Legacy per-attempt estimated cap; not a total bill guarantee. */
 export type Budget = { readonly maxCost: number; readonly currency: string };
@@ -61,26 +86,53 @@ export type Budget = { readonly maxCost: number; readonly currency: string };
 export type CostSource = "per_call" | "estimated_pre_call";
 type StepCost = { readonly costSource: CostSource | null; readonly estimatedInputTokens?: number };
 export type PlanStep =
-  | ({ readonly tier: Tier; readonly action: "call"; readonly estimatedCost: number | null } & StepCost)
-  | ({ readonly tier: Tier; readonly action: "skip"; readonly reason: "budget"; readonly estimatedCost: number } & StepCost);
+  | ({
+      readonly tier: Tier;
+      readonly action: "call";
+      readonly estimatedCost: number | null;
+    } & StepCost)
+  | ({
+      readonly tier: Tier;
+      readonly action: "skip";
+      readonly reason: "budget";
+      readonly estimatedCost: number;
+    } & StepCost);
 /** deadlineMs: the effective total deadline (explain only); absent when there is none. */
-export type Plan = { readonly contract: string; readonly steps: readonly PlanStep[]; readonly deadlineMs?: number };
+export type Plan = {
+  readonly contract: string;
+  readonly steps: readonly PlanStep[];
+  readonly deadlineMs?: number;
+};
 
 export type WireRequest = {
-  readonly tierId: string; readonly camp: Camp; readonly path: string; readonly body: unknown;
+  readonly tierId: string;
+  readonly camp: Camp;
+  readonly path: string;
+  readonly body: unknown;
   /** Descriptor URL template (placeholders like {endpoint} are filled by the adapter); "" when no descriptor. */
   readonly url: string;
 };
 export type WireReply = {
-  readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: unknown; readonly latencyMs: number;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+  readonly latencyMs: number;
 };
 
 export type ConfidenceSource = "native" | "urim_derived";
 /** systemone_normalized: |2p − 1| from a yes/no probability, the systemone request format's normalized formula.
  *  vendor_unspecified: the vendor's own number; Urim does not know or assert its formula. */
 export type ConfidenceFormula = "systemone_normalized" | "vendor_unspecified";
-export type ConfidenceRule = { readonly noul: "systemone_normalized"; readonly choice: "vendor_unspecified"; readonly score: "vendor_unspecified" };
-export const CONFIDENCE_RULE: ConfidenceRule = Object.freeze({ noul: "systemone_normalized", choice: "vendor_unspecified", score: "vendor_unspecified" });
+export type ConfidenceRule = {
+  readonly noul: "systemone_normalized";
+  readonly choice: "vendor_unspecified";
+  readonly score: "vendor_unspecified";
+};
+export const CONFIDENCE_RULE: ConfidenceRule = Object.freeze({
+  noul: "systemone_normalized",
+  choice: "vendor_unspecified",
+  score: "vendor_unspecified",
+});
 export type Answer<L extends string = string> = {
   readonly value: L;
   readonly confidence: number | null;
@@ -89,18 +141,28 @@ export type Answer<L extends string = string> = {
   readonly confidenceSource?: ConfidenceSource | null;
   /** urim/1 minor addition (0.0.1): which formula produced `confidence`; null when confidence is null. Absent in older envelopes. */
   readonly confidenceFormula?: ConfidenceFormula | null;
-  readonly native: { readonly name: string; readonly value: unknown; readonly confidence: unknown };
+  readonly native: {
+    readonly name: string;
+    readonly value: unknown;
+    readonly confidence: unknown;
+  };
 };
 export type Answers = Readonly<Record<string, Answer>>;
 
 export type Cut = {
-  readonly value: number | null; readonly source: "lock" | "default" | "none";
-  readonly passes: boolean; readonly confidence: number | null;
+  readonly value: number | null;
+  readonly source: "lock" | "default" | "none";
+  readonly passes: boolean;
+  readonly confidence: number | null;
 };
 
 /** Eval provenance written by `urim fit` (design §6). */
 export type EvalProvenance = {
-  readonly setHash: string; readonly n: number; readonly repeat: number; readonly at: string; readonly objectivesMet: boolean;
+  readonly setHash: string;
+  readonly n: number;
+  readonly repeat: number;
+  readonly at: string;
+  readonly objectivesMet: boolean;
 };
 /** Slimmed lock (design §6). `tiers` and `eval` are written by `urim fit`; hand-written locks may omit them. */
 export type Lock = {
@@ -111,14 +173,29 @@ export type Lock = {
   readonly eval?: EvalProvenance;
 };
 
-export type Attempt = { readonly tier: string; readonly outcome: "ok" | "skipped_budget" | ErrorType; readonly latencyMs: number };
-export type Fallback = { readonly from: string; readonly reason: ErrorType | "budget"; readonly attempts: number };
+export type Attempt = {
+  readonly tier: string;
+  readonly outcome: "ok" | "skipped_budget" | ErrorType;
+  readonly latencyMs: number;
+};
+export type Fallback = {
+  readonly from: string;
+  readonly reason: ErrorType | "budget";
+  readonly attempts: number;
+};
 
 export type Usage = {
-  readonly inputTokens: number | null; readonly outputTokens: number | null;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
   readonly cost: null | {
-    readonly amount: number; readonly currency: string; readonly source: "provider" | "estimated";
-    readonly priceTable?: { readonly id: string; readonly asOf: string; readonly url: string };
+    readonly amount: number;
+    readonly currency: string;
+    readonly source: "provider" | "estimated";
+    readonly priceTable?: {
+      readonly id: string;
+      readonly asOf: string;
+      readonly url: string;
+    };
   };
 };
 
@@ -138,10 +215,17 @@ export type Envelope = {
 };
 
 export type Success<T, C = Readonly<Record<string, Cut>>> = {
-  readonly ok: true; readonly value: T; readonly envelope: Envelope;
-  readonly fallback: Fallback | null; readonly thresholds: C;
+  readonly ok: true;
+  readonly value: T;
+  readonly envelope: Envelope;
+  readonly fallback: Fallback | null;
+  readonly thresholds: C;
 };
-export type Failure = { readonly ok: false; readonly error: import("./errors.ts").UrimError; readonly attempts: readonly Attempt[] };
+export type Failure = {
+  readonly ok: false;
+  readonly error: import("./errors.ts").UrimError;
+  readonly attempts: readonly Attempt[];
+};
 export type Result<T, C = Readonly<Record<string, Cut>>> = Success<T, C> | Failure;
 
 /**
@@ -153,7 +237,11 @@ export type Settled = {
   readonly outcome: "ok" | "interpret_failed" | "abstain";
   readonly contract: { readonly id: string; readonly hash: string | null };
   readonly envelope: Envelope | null;
-  readonly error: { readonly type: ErrorType; readonly message: string; readonly tier: string | null } | null;
+  readonly error: {
+    readonly type: ErrorType;
+    readonly message: string;
+    readonly tier: string | null;
+  } | null;
   readonly attempts: readonly Attempt[];
   readonly at: string;
 };

@@ -60,7 +60,12 @@ def define_decision_v2(
     prepare: Callable[[Any], Any] | None = None,
 ) -> DefinitionV2:
     captured = capture_ordered_definition(
-        contract=contract, tiers=tiers, input=input, questions=questions, prepare=prepare, allow_compact=False
+        contract=contract,
+        tiers=tiers,
+        input=input,
+        questions=questions,
+        prepare=prepare,
+        allow_compact=False,
     )
     return DefinitionV2(
         captured.contract,

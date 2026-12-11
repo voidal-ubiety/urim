@@ -3,9 +3,15 @@ import type { Objective } from "./types.ts";
 
 /** One scored prediction on the threshold's question: portable confidence and whether value == label. */
 export type Scored = { readonly confidence: number | null; readonly correct: boolean };
-export type CutoffFit = { readonly cutoff: number | null; readonly met: boolean; readonly precision: number | null; readonly escalation: number | null };
+export type CutoffFit = {
+  readonly cutoff: number | null;
+  readonly met: boolean;
+  readonly precision: number | null;
+  readonly escalation: number | null;
+};
 
-const kept = (xs: readonly Scored[], c: number) => xs.filter((x) => x.confidence !== null && x.confidence >= c);
+const kept = (xs: readonly Scored[], c: number) =>
+  xs.filter((x) => x.confidence !== null && x.confidence >= c);
 
 /** Precision of answers that pass cutoff c; null when nothing passes. */
 export const precisionAt = (xs: readonly Scored[], c: number): number | null => {
@@ -27,23 +33,48 @@ const candidates = (xs: readonly Scored[]): number[] =>
  */
 export const fitCutoff = (xs: readonly Scored[], objective: Objective): CutoffFit => {
   const { minPrecision: p, escalationRate: r } = objective;
-  if (p === undefined && r === undefined) return { cutoff: null, met: true, precision: null, escalation: null };
+  if (p === undefined && r === undefined)
+    return {
+      cutoff: null,
+      met: true,
+      precision: null,
+      escalation: null,
+    };
   const cs = candidates(xs);
-  const cP = p === undefined ? undefined : cs.find((c) => (precisionAt(xs, c) ?? -1) >= p) ?? null;
-  const cE = r === undefined ? undefined : [...cs].reverse().find((c) => escalationAt(xs, c) <= r) ?? null;
-  const cutoff = cP === null || cE === null ? null
-    : cP !== undefined && cE !== undefined ? (cP <= cE ? cP : null)
-    : (cP ?? cE ?? null);
-  return cutoff === null ? { cutoff: null, met: false, precision: null, escalation: null }
-    : { cutoff, met: true, precision: precisionAt(xs, cutoff), escalation: escalationAt(xs, cutoff) };
+  const cP = p === undefined ? undefined : (cs.find((c) => (precisionAt(xs, c) ?? -1) >= p) ?? null);
+  const cE = r === undefined ? undefined : ([...cs].reverse().find((c) => escalationAt(xs, c) <= r) ?? null);
+  const cutoff =
+    cP === null || cE === null
+      ? null
+      : cP !== undefined && cE !== undefined
+        ? cP <= cE
+          ? cP
+          : null
+        : (cP ?? cE ?? null);
+  return cutoff === null
+    ? {
+        cutoff: null,
+        met: false,
+        precision: null,
+        escalation: null,
+      }
+    : {
+        cutoff,
+        met: true,
+        precision: precisionAt(xs, cutoff),
+        escalation: escalationAt(xs, cutoff),
+      };
 };
 
-export const accuracy = (xs: readonly Scored[]): number => (xs.length === 0 ? 0 : xs.filter((x) => x.correct).length / xs.length);
+export const accuracy = (xs: readonly Scored[]): number =>
+  xs.length === 0 ? 0 : xs.filter((x) => x.correct).length / xs.length;
 
 /** Brier score treating portable confidence as P(correct). Ignores null confidence; null when none. */
 export const brier = (xs: readonly Scored[]): number | null => {
   const s = xs.filter((x): x is { confidence: number; correct: boolean } => x.confidence !== null);
-  return s.length === 0 ? null : s.reduce((a, x) => a + (x.confidence - (x.correct ? 1 : 0)) ** 2, 0) / s.length;
+  return s.length === 0
+    ? null
+    : s.reduce((a, x) => a + (x.confidence - (x.correct ? 1 : 0)) ** 2, 0) / s.length;
 };
 
 /** runs[r][i] = answer for case i on run r. Fraction of cases whose answer changed between runs. */

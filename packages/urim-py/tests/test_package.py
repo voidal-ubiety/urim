@@ -17,7 +17,7 @@ def test_console_script_is_urim() -> None:
 def test_release_metadata() -> None:
     meta = tomllib.loads(PYPROJECT.read_text())
     project = meta["project"]
-    assert project["version"] == "0.0.1a1"
+    assert project["version"] == "0.1.0a1"
     assert project["license"] == "Apache-2.0"
     assert project["license-files"] == ["LICENSE", "NOTICE"]
     assert project["urls"]["Repository"] == "https://github.com/voidal-ubiety/urim"
@@ -161,7 +161,11 @@ def test_canonical_question_types_check_application_choices() -> None:
         LOW = "low"
         HIGH = "high"
 
-    binary = BinaryQuestion(id="flag", instructions="Review?", criteria=BinaryCriteria(yes="Review", no="Routine"))
+    binary = BinaryQuestion(
+        id="flag",
+        instructions="Review?",
+        criteria=BinaryCriteria(yes="Review", no="Routine"),
+    )
     choice = ChoiceQuestion(
         id="team",
         instructions="Choose.",
@@ -180,8 +184,16 @@ def test_canonical_question_types_check_application_choices() -> None:
     )
 
     if TYPE_CHECKING:
-        ChoiceQuestion(id="q", instructions="Choose.", levels=ordinal.levels)  # type: ignore[call-arg]
-        OrdinalQuestion(id="q", instructions="Rate.", options=choice.options)  # type: ignore[call-arg]
+        ChoiceQuestion(
+            id="q",
+            instructions="Choose.",
+            levels=ordinal.levels,
+        )  # type: ignore[call-arg]
+        OrdinalQuestion(
+            id="q",
+            instructions="Rate.",
+            options=choice.options,
+        )  # type: ignore[call-arg]
 
         def check_result_types(result: DecisionResult) -> None:
             queue = read_answer(result, choice)
@@ -206,7 +218,13 @@ def test_canonical_question_types_check_application_choices() -> None:
             contract="support.triage",
             tiers=[{"provider": "fake-systemone", "model": "jev-latest"}],
             input=json_schema_adapter({"type": "object"}, lambda _: []),
-            questions=[OrdinalQuestion(id="bad", instructions="Rate.", levels=())],
+            questions=[
+                OrdinalQuestion(
+                    id="bad",
+                    instructions="Rate.",
+                    levels=(),
+                )
+            ],
         )
 
 

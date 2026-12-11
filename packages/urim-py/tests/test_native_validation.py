@@ -39,7 +39,19 @@ def test_probability(family, p):
 @pytest.mark.parametrize("family", ["systemone", "decisions"])
 def test_wrong_kind(family):
     field = "noul" if family == "systemone" else "probability"
-    rejected(run(family, BINARY, "page", {"type": "choice", field: 0.9, "choice": "yes", "confidence": 0.9}))
+    rejected(
+        run(
+            family,
+            BINARY,
+            "page",
+            {
+                "type": "choice",
+                field: 0.9,
+                "choice": "yes",
+                "confidence": 0.9,
+            },
+        )
+    )
 
 
 @pytest.mark.parametrize("family", ["systemone", "decisions"])
@@ -52,7 +64,12 @@ def test_confidence(family, confidence):
             family,
             CHOICE,
             "team",
-            {"type": "choice", "choice": "data", "confidence": confidence, "probabilities": probabilities},
+            {
+                "type": "choice",
+                "choice": "data",
+                "confidence": confidence,
+                "probabilities": probabilities,
+            },
         )
     )
 
@@ -60,17 +77,37 @@ def test_confidence(family, confidence):
 @pytest.mark.parametrize("family", ["systemone", "decisions"])
 def test_incomplete_distribution(family):
     ps = {"data": 1} if family == "systemone" else [{"value": "data", "probability": 1}]
-    rejected(run(family, CHOICE, "team", {"type": "choice", "choice": "data", "confidence": 0.9, "probabilities": ps}))
+    rejected(
+        run(
+            family,
+            CHOICE,
+            "team",
+            {
+                "type": "choice",
+                "choice": "data",
+                "confidence": 0.9,
+                "probabilities": ps,
+            },
+        )
+    )
 
 
 @pytest.mark.parametrize("family", ["systemone", "decisions"])
 @pytest.mark.parametrize("score", [999, 0.2])
 def test_expected_score(family, score):
     ps = (
-        {"0": 0.1, "1": 0.1, "2": 0.8}
+        {
+            "0": 0.1,
+            "1": 0.1,
+            "2": 0.8,
+        }
         if family == "systemone"
         else [
-            {"label": label, "value": i, "probability": 0.8 if i == 2 else 0.1}
+            {
+                "label": label,
+                "value": i,
+                "probability": 0.8 if i == 2 else 0.1,
+            }
             for i, label in enumerate(("low", "mid", "high"))
         ]
     )
@@ -84,7 +121,11 @@ def test_expected_score(family, score):
                 "score": score,
                 "confidence": 0.7,
                 "probabilities": ps,
-                "legend": {"0": "l", "1": "m", "2": "h"},
+                "legend": {
+                    "0": "l",
+                    "1": "m",
+                    "2": "h",
+                },
             },
         )
     )
@@ -92,7 +133,11 @@ def test_expected_score(family, score):
 
 @pytest.mark.parametrize("name", [None, "unknown", "page"])
 def test_correlation(name):
-    a = {"type": "predicate", "name": name, "probability": 0.9}
+    a = {
+        "type": "predicate",
+        "name": name,
+        "probability": 0.9,
+    }
     r = decode_reply(BINARY, OPENAI, reply({"answers": [a, a] if name == "page" else [a]}))
     rejected(r)
     assert r.error.request_id == "req_validation"
@@ -107,7 +152,11 @@ def test_refusal_cannot_hide_malformed_sibling():
                 {
                     "answers": [
                         {"type": "refusal", "name": "sev"},
-                        {"type": "predicate", "name": "page", "probability": 1.5},
+                        {
+                            "type": "predicate",
+                            "name": "page",
+                            "probability": 1.5,
+                        },
                     ]
                 }
             ),
@@ -171,9 +220,21 @@ def test_ordinal_tie_uses_declared_order():
             "score": 0.5,
             "confidence": 0,
             "probabilities": [
-                {"label": "high", "value": 2, "probability": 0},
-                {"label": "mid", "value": 1.0, "probability": 0.5},
-                {"label": "low", "value": 0, "probability": 0.5},
+                {
+                    "label": "high",
+                    "value": 2,
+                    "probability": 0,
+                },
+                {
+                    "label": "mid",
+                    "value": 1.0,
+                    "probability": 0.5,
+                },
+                {
+                    "label": "low",
+                    "value": 0,
+                    "probability": 0.5,
+                },
             ],
         },
     )
@@ -190,9 +251,21 @@ def test_boolean_ordinal_position_is_not_zero():
             "score": 0.5,
             "confidence": 0,
             "probabilities": [
-                {"label": "low", "value": False, "probability": 0.5},
-                {"label": "mid", "value": 1, "probability": 0.5},
-                {"label": "high", "value": 2, "probability": 0},
+                {
+                    "label": "low",
+                    "value": False,
+                    "probability": 0.5,
+                },
+                {
+                    "label": "mid",
+                    "value": 1,
+                    "probability": 0.5,
+                },
+                {
+                    "label": "high",
+                    "value": 2,
+                    "probability": 0,
+                },
             ],
         },
     )

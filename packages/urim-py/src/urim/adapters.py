@@ -86,7 +86,11 @@ class HttpAdapter:
     credential_env: str
     _url: str
     _auth: AuthSpec
-    _descriptor: Descriptor | None = field(default=None, repr=False, compare=False)
+    _descriptor: Descriptor | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
 
     @property
     def revision(self) -> str:
@@ -97,7 +101,12 @@ class HttpAdapter:
         effective = (
             d
             if d.provider == self.provider and d.url == self._url and d.auth and d.auth[0] == self._auth
-            else replace(d, provider=self.provider, url=self._url, auth=(self._auth,))
+            else replace(
+                d,
+                provider=self.provider,
+                url=self._url,
+                auth=(self._auth,),
+            )
         )
         revision = 3 if effective.camp == "systemone" else 2
         return f"urim/http-{revision}/" + descriptor_content_hash(effective)
@@ -108,7 +117,15 @@ class HttpAdapter:
     async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
         w = compiled.wire
         return await self._send(
-            WireRequest(tier_id=w.tier_id, camp=w.camp, path=w.path, url=w.url, body=w.body), io, dict(w.headers)
+            WireRequest(
+                tier_id=w.tier_id,
+                camp=w.camp,
+                path=w.path,
+                url=w.url,
+                body=w.body,
+            ),
+            io,
+            dict(w.headers),
         )
 
     async def _send(self, req: WireRequest, io: SendIO, extra: dict[str, str] | None = None) -> WireReply:
@@ -125,7 +142,11 @@ class HttpAdapter:
                 "auth", f"invalid credential: check the provider override or {self.credential_env}", tier=req.tier_id
             )
         value = io.credential if self._auth.scheme is None else f"{self._auth.scheme} {io.credential}"
-        headers = {**(extra or {}), "content-type": "application/json", self._auth.header: value}
+        headers = {
+            **(extra or {}),
+            "content-type": "application/json",
+            self._auth.header: value,
+        }
         content = stringify(req.body).encode("utf-8")
         started = time.monotonic()
 
@@ -134,7 +155,11 @@ class HttpAdapter:
             try:
                 if extra is not None and callable(getattr(http, "stream", None)):
                     async with http.stream(
-                        "POST", req.url, content=content, headers=headers, follow_redirects=False
+                        "POST",
+                        req.url,
+                        content=content,
+                        headers=headers,
+                        follow_redirects=False,
                     ) as response:
                         res = response
                         body = None
@@ -393,7 +418,14 @@ def microsoft_decisions(
             "invalid_definition",
             "Microsoft Decisions requires a direct Foundry resource, deployment and valid auth mode",
         )
-    transport = http_adapter(replace(descriptor, url=endpoint, auth=(credential,), request_id_header="apim-request-id"))
+    transport = http_adapter(
+        replace(
+            descriptor,
+            url=endpoint,
+            auth=(credential,),
+            request_id_header="apim-request-id",
+        )
+    )
     return MicrosoftDecisionsAdapter(endpoint, deployment, transport, get_token)
 
 
@@ -461,7 +493,13 @@ def _sagemaker_error(cause: Exception, tier: str, *, request_id: str | None = No
         if inner_status is not None
         else "SageMaker runtime invocation failed"
     )
-    return UrimError(error, message, tier=tier, status=status, request_id=error_request_id or request_id)
+    return UrimError(
+        error,
+        message,
+        tier=tier,
+        status=status,
+        request_id=error_request_id or request_id,
+    )
 
 
 def _read_sagemaker_body(stream: Any, media: str | None) -> Any:

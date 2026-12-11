@@ -20,7 +20,11 @@ from .execution_lock import EmittedV2, ExecutionLock, HookIds
 from .routing import RoutingPolicy
 from .types import ABSENT, QuestionType, Tier, _Absent
 
-_QUESTION_TYPES: dict[str, QuestionType] = {"binary": "noul", "choice": "choice", "ordinal": "score"}
+_QUESTION_TYPES: dict[str, QuestionType] = {
+    "binary": "noul",
+    "choice": "choice",
+    "ordinal": "score",
+}
 
 
 @dataclass(frozen=True)
@@ -144,7 +148,12 @@ class UrimClient:
         except UrimError as error:
             return self._engine._settle(FailureV2(False, None, ErrorV2(error.type, error.message), ()))
         return await self._engine.decide(
-            bound, input, self._routing, cancel=cancel, deadline_ms=deadline_ms, routing_context=routing_context
+            bound,
+            input,
+            self._routing,
+            cancel=cancel,
+            deadline_ms=deadline_ms,
+            routing_context=routing_context,
         )
 
     async def flush(self) -> None:
