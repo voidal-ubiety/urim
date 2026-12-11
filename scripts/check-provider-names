@@ -18,6 +18,9 @@ packages/contracts/poc-1/README.md
 packages/conformance/built-in-providers.json
 packages/conformance/consumer.mts
 packages/conformance/consumer.py
+packages/conformance/decision-flow/consumer.mts
+packages/conformance/decision-flow/consumer.py
+packages/conformance/decision-flow/refund.json
 packages/conformance/first-user.mts
 packages/conformance/first_user.py
 '

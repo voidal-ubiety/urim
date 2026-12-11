@@ -39,6 +39,7 @@ class CapabilityProfile:
     max_choice_options: int | None
     max_ordinal_levels: int | None
     sources: tuple[str, ...]
+    native_choice_confidence: bool | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,7 @@ DecodedReplyV2 = DecodedSuccessV2 | DecodedFailureV2
 class RoutingSkipV2:
     tier_id: str
     reason: Literal["unsupported"]
+    message: str | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
@@ -362,6 +364,7 @@ class PlanStep:
     timeout_ms: float | None
     cost: CostTraceV2 | _Absent = ABSENT
     on_failure: tuple[FailureBranch, ...] | _Absent = ABSENT
+    error: ErrorV2 | _Absent = ABSENT
 
 
 @dataclass(frozen=True)

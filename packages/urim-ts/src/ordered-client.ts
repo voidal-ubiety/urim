@@ -1,3 +1,4 @@
+import { DecisionFlow, type FlowPlan, type FlowResult } from "./decision-flow.ts";
 import type { Question } from "./question.ts";
 import { httpAdapter } from "./adapters/index.ts";
 import { createClientRuntimeV2, type ClientDepsV2, type DecideOptionsV2 } from "./execution.ts";
@@ -7,14 +8,17 @@ import { tier } from "./define.ts";
 import { ErrorCode, invalidDefinition, UrimError } from "./errors.ts";
 import type { ExecutionLock } from "./execution-lock.ts";
 import type { QuestionType } from "./types.ts";
+import type { DecisionTelemetry, ObserveDecision } from "./decision-observer.ts";
 import type { DecisionResult, ExecutionPlan } from "./decision-types.ts";
 import { isRecord } from "./camps/shared.ts";
 import { RoutingPolicy } from "./routing-policy.ts";
 import { jsonV2 } from "./envelope-reader.ts";
+import { ClientMode } from "./vocabulary.ts";
 
 export type OrderedDecideOptions = DecideOptionsV2;
 export type UrimClientOptions = Omit<ClientDepsV2, "adapters" | "registrations"> & {
   readonly routing: RoutingPolicy;
+  readonly telemetry?: DecisionTelemetry;
   readonly adapters?: ClientDepsV2["adapters"];
   readonly registrations?: readonly {
     readonly definition: OrderedDefinition<any>;
@@ -30,11 +34,15 @@ const questionTypes: Record<Question["kind"], QuestionType> = {
 
 export class UrimClient {
   readonly #routing: RoutingPolicy;
+  readonly #telemetry: DecisionTelemetry | undefined;
+  readonly #production: boolean;
   readonly #runtime: ReturnType<typeof createClientRuntimeV2>;
   readonly #registered = new WeakMap<OrderedDefinition<any>, DefinitionV2<any>>();
 
-  constructor({ routing, adapters, registrations, ...deps }: UrimClientOptions) {
+  constructor({ routing, telemetry, adapters, registrations, ...deps }: UrimClientOptions) {
+    this.#telemetry = telemetry;
     this.#routing = RoutingPolicy.fromJSON(routing);
+    this.#production = deps.mode === ClientMode.Prod;
     this.#runtime = createClientRuntimeV2({
       ...deps,
       adapters: adapters ?? ORDERED_HTTP_PROVIDERS.map((provider) => httpAdapter(DESCRIPTORS[provider]!)),
@@ -50,7 +58,22 @@ export class UrimClient {
     });
   }
 
-  #bind<I>(definition: OrderedDefinition<I>): DefinitionV2<I> {
+  #bind<I>(definition: OrderedDefinition<I> | DecisionFlow<I, string>): DefinitionV2<I> {
+    if (definition instanceof DecisionFlow) {
+      if (this.#production) {
+        throw new UrimError(
+          ErrorCode.LockViolation,
+          "production decision flows require graph-bound execution locks",
+        );
+      }
+      if (this.#routing.acceptance === "partial") {
+        throw invalidDefinition([
+          { path: "routing.acceptance", message: "decision flows require strict group acceptance" },
+        ]);
+      }
+      definition = definition.definition;
+    }
+
     const registered = this.#registered.get(definition);
     if (registered !== undefined) return registered;
     const tiers = definition.tiers.map((entry) => {
@@ -93,27 +116,68 @@ export class UrimClient {
   }
 
   emit<I>(definition: OrderedDefinition<I>) {
+    if (definition instanceof DecisionFlow)
+      throw new UrimError(ErrorCode.LockViolation, "flow execution locks are unavailable");
     return this.#runtime.client.emit(this.#bind(definition), this.#routing);
   }
 
+  explain<I, D extends string>(
+    flow: DecisionFlow<I, D>,
+    input: NoInfer<I>,
+    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+  ): FlowPlan;
   explain<I>(
     definition: OrderedDefinition<I>,
     input: NoInfer<I>,
     options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
-  ): ExecutionPlan {
+  ): ExecutionPlan;
+  explain<I>(
+    definition: OrderedDefinition<I> | DecisionFlow<I, string>,
+    input: NoInfer<I>,
+    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+  ): ExecutionPlan | FlowPlan {
     try {
-      return this.#runtime.client.explain(this.#bind(definition), input, this.#routing, options);
+      const flow = definition instanceof DecisionFlow ? definition : undefined;
+      const bound = this.#bind(definition);
+      const plan = this.#runtime.client.explain(
+        bound,
+        input,
+        this.#routing,
+        options,
+        flow?.requiredNativeConfidence,
+      );
+      return flow !== undefined && plan.ok ? { ...plan, packedQuestionIds: flow.packedQuestionIds } : plan;
     } catch (error) {
       if (!(error instanceof UrimError)) throw error;
       return { ok: false, error: { type: error.type, message: error.message } };
     }
   }
 
-  async decide<I>(
+  decide<I, D extends string>(
+    flow: DecisionFlow<I, D>,
+    input: NoInfer<I>,
+    options?: OrderedDecideOptions,
+  ): Promise<FlowResult<D>>;
+  decide<I>(
     definition: OrderedDefinition<I>,
     input: NoInfer<I>,
+    options?: OrderedDecideOptions,
+  ): Promise<DecisionResult>;
+  async decide<I>(
+    definition: OrderedDefinition<I> | DecisionFlow<I, string>,
+    input: NoInfer<I>,
+    options?: OrderedDecideOptions,
+  ): Promise<DecisionResult | FlowResult<string>> {
+    if (this.#telemetry === undefined) return this.#decide(definition, input, options);
+    return this.#telemetry.run((observe) => this.#decide(definition, input, options, observe));
+  }
+
+  async #decide<I>(
+    definition: OrderedDefinition<I> | DecisionFlow<I, string>,
+    input: I,
     { routingContext, ...options }: OrderedDecideOptions = {},
-  ): Promise<DecisionResult> {
+    observe?: ObserveDecision,
+  ): Promise<DecisionResult | FlowResult<string>> {
     if (routingContext !== undefined && (!isRecord(routingContext) || !jsonV2(routingContext))) {
       return this.#runtime.settle({
         ok: false,
@@ -134,10 +198,19 @@ export class UrimClient {
         error: { type: error.type, message: error.message },
       });
     }
-    return this.#runtime.client.decide(bound, input, this.#routing, {
-      ...options,
-      ...(routingContext === undefined ? {} : { routingContext }),
-    });
+    const flow = definition instanceof DecisionFlow ? definition : undefined;
+    const result = await this.#runtime.decide(
+      bound,
+      input,
+      this.#routing,
+      {
+        ...options,
+        ...(routingContext === undefined ? {} : { routingContext }),
+      },
+      flow?.requiredNativeConfidence,
+      observe,
+    );
+    return flow === undefined ? result : flow.resolve(result);
   }
 
   flush(): Promise<void> {

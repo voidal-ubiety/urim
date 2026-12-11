@@ -76,7 +76,8 @@ function profileOK(v: unknown): v is CapabilityProfile {
   ];
   return (
     keys.every((k) => Object.hasOwn(v, k)) &&
-    Object.keys(v).every((k) => keys.includes(k)) &&
+    Object.keys(v).every((k) => keys.includes(k) || k === "nativeChoiceConfidence") &&
+    (v["nativeChoiceConfidence"] === undefined || typeof v["nativeChoiceConfidence"] === "boolean") &&
     ["id", "revision", "provider", "model"].every((k) => typeof v[k] === "string" && v[k].length > 0) &&
     v["profile"] === CapabilityProfileVersion.Poc1 &&
     v["adapterRevision"] === RequestAdapterRevision.Request1 &&

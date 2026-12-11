@@ -36,6 +36,70 @@ outcomes, confidence provenance, assessments, cost, timing and execution-plan ac
 values keep their existing spellings. Python callers can use an enum member's `.value` wherever the
 public type is a string literal. All application IDs, including custom adapter provider IDs, remain strings.
 
+## Decision flows
+
+Use a flow when several authored choice questions share one input and the result is an
+application disposition. Make each case lead to another branch or an enum member owned by the
+application. A reused branch contributes one question to the request.
+
+```ts
+import { FlowBranch, defineDecisionFlow } from "@voidal-ubiety/urim";
+
+const start = new FlowBranch<Destination, Disposition>({
+  question: destination,
+  cases: {
+    [Destination.Original]: Disposition.Billing,
+    [Destination.Changed]: Disposition.ManualReview,
+    [Destination.Unspecified]: Disposition.ManualReview,
+  },
+});
+const flow = defineDecisionFlow({
+  contract: "support.refund",
+  input,
+  tiers,
+  start,
+});
+const result = await client.decide(flow, ticket);
+if (result.ok) routeTo(result.disposition);
+```
+
+```python
+from urim import FlowBranch, define_decision_flow
+
+start = FlowBranch[Destination, Disposition](
+    question=destination,
+    cases={
+        Destination.ORIGINAL: Disposition.BILLING,
+        Destination.CHANGED: Disposition.MANUAL_REVIEW,
+        Destination.UNSPECIFIED: Disposition.MANUAL_REVIEW,
+    },
+)
+flow = define_decision_flow(
+    contract="support.refund",
+    input=input_schema,
+    tiers=tiers,
+    start=start,
+)
+result = await client.decide(flow, ticket)
+if result.ok:
+    route_to(result.disposition)
+```
+
+`explain` shows the packed question IDs before dispatch. A successful decision returns the
+selected path, the accepted provider envelope, and the actual attempts. Every attempt validates
+the complete reply. An eligible fallback sends the same full group and input within the remaining
+deadline. A business disposition such as manual review completes the call.
+
+For a question that requires native confidence, list its ID in `requiredNativeConfidence`
+(Python `required_native_confidence`). An eligible scoped profile must declare
+`nativeChoiceConfidence` (Python `native_choice_confidence`) as true. This declaration does not
+change the provider payload. Flow graphs use one known input and strict group acceptance.
+Run flows in development mode. In production mode, `explain` and `decide` return
+`lock_violation` for a flow, even when its packed questions match a registered ordinary
+decision. A flow lock must bind its graph and resolver as well as the provider request.
+The [paired offline refund example](conformance/decision-flow/) exercises shared branches,
+eligibility, whole-group fallback and production lock rejection.
+
 ## Routing rules
 
 Start with scoped targets whose IDs appear in the decision's eligible tiers. The developer chooses

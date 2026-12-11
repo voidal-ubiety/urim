@@ -16,13 +16,17 @@ from .camps import request_id_of
 from .client import _iso, _now_ms, _send_once
 from .cost import ExposureStateV2, admit_cost_v2, cost_trace_v2, estimate_cost_v2
 from .decision_definition import DefinitionV2, define_decision_v2
+from .decision_observer import ObserveDecision, telemetry_error_code
 from .decision_types import (
+    AnsweredV2,
     AttemptV2,
     CompiledRequestV2,
+    CompileFailureV2,
     CompileResultV2,
     CostEstimateV2,
     CostPolicyV2,
     DecisionResult,
+    DecodedFailureV2,
     DecodedReplyV2,
     ErrorV2,
     ExecutionPlan,
@@ -116,9 +120,12 @@ class _Prepared:
     contract_hash: str
     compiled: tuple[CompileResultV2, ...]
     emitted: EmittedV2
+    required_native_confidence: tuple[str, ...]
 
 
-def _prepare(captured: CapturedExecutionV2, input: Any) -> _Prepared | ErrorV2:
+def _prepare(
+    captured: CapturedExecutionV2, input: Any, required_native_confidence: tuple[str, ...]
+) -> _Prepared | ErrorV2:
     def fail(error: ErrorV2) -> ErrorV2:
         return error
 
@@ -139,21 +146,33 @@ def _prepare(captured: CapturedExecutionV2, input: Any) -> _Prepared | ErrorV2:
     compiled = []
     for tier in d.tiers:
         target = next(t for t in policy.targets if t.tier_id == tier.id)
-        c = compile_request_v2(
-            prepared_def,
-            tier.id,
-            prepared,
-            capability=target.capability,
-            endpoint=target.endpoint,
-            api_version=target.api_version,
-            feature_headers=target.feature_headers,
-            acceptance=policy.acceptance,
-            capture_raw=policy.capture_raw,
-        )
+        if required_native_confidence and (
+            target.capability is None or target.capability.native_choice_confidence is not True
+        ):
+            required = ", ".join(required_native_confidence)
+            c: CompileResultV2 = CompileFailureV2(
+                False,
+                None,
+                ErrorV2(
+                    "invalid_definition", f"scoped target does not declare native confidence for {required}", tier.id
+                ),
+            )
+        else:
+            c = compile_request_v2(
+                prepared_def,
+                tier.id,
+                prepared,
+                capability=target.capability,
+                endpoint=target.endpoint,
+                api_version=target.api_version,
+                feature_headers=target.feature_headers,
+                acceptance=policy.acceptance,
+                capture_raw=policy.capture_raw,
+            )
         compiled.append(c)
         if not c.ok and (c.error.type != "invalid_definition" or not policy.skip_unsupported):
             return fail(c.error)
-    return _Prepared(d, policy, contract_hash, tuple(compiled), captured.emitted)
+    return _Prepared(d, policy, contract_hash, tuple(compiled), captured.emitted, required_native_confidence)
 
 
 @dataclass(frozen=True)
@@ -298,7 +317,18 @@ class ClientV2:
             adapter = self._adapter_for(tier.provider)
             return compiled.ok and callable(getattr(adapter, "send_compiled", None))
 
-        return choose_route(policy.selection, context or {}, eligible, policy.skip_unsupported)
+        routing, error = choose_route(policy.selection, context or {}, eligible, policy.skip_unsupported)
+        if not prepared.required_native_confidence or isinstance(routing, _Absent) or not routing.skipped:
+            return routing, error
+        skipped = tuple(
+            replace(skip, message=compiled.error.message) if not compiled.ok else skip
+            for skip in routing.skipped
+            for _, compiled in (tiers[skip.tier_id],)
+        )
+        detail = skipped[0].message
+        if error is not None and error.type == "invalid_definition" and isinstance(detail, str):
+            error = replace(error, message=detail)
+        return replace(routing, skipped=skipped), error
 
     async def decide(
         self,
@@ -309,6 +339,29 @@ class ClientV2:
         cancel: asyncio.Event | None = None,
         routing_context: Mapping[str, Any] | None = None,
         deadline_ms: float | _Absent | None = ABSENT,
+        _required_native_confidence: tuple[str, ...] = (),
+    ) -> DecisionResult:
+        return await self._decide_and_settle(
+            definition,
+            input,
+            policy,
+            cancel=cancel,
+            deadline_ms=deadline_ms,
+            routing_context=routing_context,
+            _required_native_confidence=_required_native_confidence,
+        )
+
+    async def _decide_and_settle(
+        self,
+        definition: DefinitionV2,
+        input: Any,
+        policy: RoutingPolicy,
+        *,
+        cancel: asyncio.Event | None,
+        routing_context: Mapping[str, Any] | None,
+        deadline_ms: float | _Absent | None,
+        _required_native_confidence: tuple[str, ...] = (),
+        observe: ObserveDecision | None = None,
     ) -> DecisionResult:
         deadline = self._deadline_ms if isinstance(deadline_ms, _Absent) else deadline_ms
         result = await self._decide(
@@ -318,6 +371,8 @@ class ClientV2:
             cancel=cancel,
             deadline_ms=deadline,
             routing_context=routing_context,
+            _required_native_confidence=_required_native_confidence,
+            observe=observe,
         )
         return self._settle(result)
 
@@ -352,7 +407,9 @@ class ClientV2:
         target = next(t for t in p.policy.targets if t.tier_id == tier.id)
         timeout = None if isinstance(target.timeout_ms, _Absent) else target.timeout_ms
         if not compiled.ok:
-            return PlanStep(tier.id, "skip_unsupported", timeout)
+            return PlanStep(
+                tier.id, "skip_unsupported", timeout, error=compiled.error if p.required_native_confidence else ABSENT
+            )
         policy = p.policy.cost
         if isinstance(policy, _Absent):
             return PlanStep(tier.id, "call", timeout)
@@ -416,6 +473,7 @@ class ClientV2:
         *,
         deadline_ms: float | _Absent | None = ABSENT,
         routing_context: Mapping[str, Any] | None = None,
+        _required_native_confidence: tuple[str, ...] = (),
     ) -> ExecutionPlan:
         deadline = self._deadline_ms if isinstance(deadline_ms, _Absent) else deadline_ms
         if deadline is not None and not (type(deadline) in (int, float) and math.isfinite(deadline) and deadline > 0):
@@ -425,7 +483,7 @@ class ClientV2:
                 False, ErrorV2("lock_violation", "per-call deadline cannot widen the pinned default")
             )
         captured = self._capture(definition, policy)
-        p = captured if isinstance(captured, ErrorV2) else _prepare(captured, input)
+        p = captured if isinstance(captured, ErrorV2) else _prepare(captured, input, _required_native_confidence)
         if isinstance(p, ErrorV2):
             return ExecutionPlanFailureV2(False, p)
         routing, route_error = self._route(p, routing_context)
@@ -459,8 +517,26 @@ class ClientV2:
         cancel: asyncio.Event | None = None,
         deadline_ms: float | None = None,
         routing_context: Mapping[str, Any] | None = None,
+        _required_native_confidence: tuple[str, ...] = (),
+        observe: ObserveDecision | None = None,
     ) -> DecisionResult:
         attempts: list[AttemptV2] = []
+
+        def record_attempt(attempt: AttemptV2, index: int, *, skipped: bool = False) -> None:
+            attempts.append(attempt)
+            if observe is not None:
+                observe(
+                    "urim.skip" if skipped else "urim.attempt",
+                    {
+                        "urim.tier.index": index,
+                        "urim.attempt.outcome": attempt.outcome
+                        if skipped or not isinstance(attempt.error, ErrorV2)
+                        else telemetry_error_code(attempt.error.type),
+                        "urim.attempt.adapter_entered": isinstance(attempt.timing, TimingV2)
+                        and attempt.timing.dispatch_started,
+                    },
+                )
+
         request_ids: dict[str, str] = {}
         routing: RoutingTraceV2 | _Absent = ABSENT
 
@@ -484,7 +560,9 @@ class ClientV2:
         if not self._allowed_deadline(deadline_ms):
             return fail(ErrorV2("lock_violation", "per-call deadline cannot widen the pinned default"))
         captured = self._capture(definition, policy)
-        preparation = captured if isinstance(captured, ErrorV2) else _prepare(captured, input)
+        preparation = (
+            captured if isinstance(captured, ErrorV2) else _prepare(captured, input, _required_native_confidence)
+        )
         if isinstance(preparation, ErrorV2):
             return fail(preparation)
         d, policy, contract_hash, compiled = (
@@ -495,6 +573,16 @@ class ClientV2:
         )
 
         routing, route_error = self._route(preparation, routing_context)
+        if observe is not None and isinstance(routing, RoutingTraceV2) and routing.skipped:
+            indices = {tier.id: index for index, tier in enumerate(d.tiers)}
+            for skip in routing.skipped:
+                fields: dict[str, str | int | bool] = {
+                    "urim.attempt.outcome": "skipped_unsupported",
+                    "urim.attempt.adapter_entered": False,
+                }
+                if skip.tier_id in indices:
+                    fields["urim.tier.index"] = indices[skip.tier_id]
+                observe("urim.skip", fields)
         if route_error is not None:
             return fail(route_error)
         # The envelope assigns the primary role from tier order and retains the original execution hash.
@@ -531,14 +619,26 @@ class ClientV2:
                 yield by_id[tier_id]
                 tier_id = fallback.get(last.error.type) if last is not None and not last.ok else None
 
+        next_fallback: tuple[int, str] | None = None
         for index in route_indices():
             tier, c = d.tiers[index], compiled[index]
             if cancelled():
                 return fail(ErrorV2("cancelled", "aborted"))
             if not pins():
                 return fail(ErrorV2("lock_violation", "execution pins changed"))
+            if observe is not None and next_fallback is not None:
+                from_index, reason = next_fallback
+                observe(
+                    "urim.fallback",
+                    {
+                        "urim.fallback.from_index": from_index,
+                        "urim.fallback.to_index": index,
+                        "urim.fallback.reason": telemetry_error_code(reason),
+                    },
+                )
+                next_fallback = None
             if not c.ok:
-                attempts.append(AttemptV2(tier.id, "skipped_unsupported", 0, error=c.error))
+                record_attempt(AttemptV2(tier.id, "skipped_unsupported", 0, error=c.error), index, skipped=True)
                 continue
             adapter = self._adapter_for(tier.provider)
             if adapter is None or not callable(getattr(adapter, "send_compiled", None)):
@@ -563,7 +663,7 @@ class ClientV2:
                 and not admit_cost_v2(cost_policy, quote, before)
             ):
                 budget_error = ErrorV2("budget", "known estimated exposure exceeds configured cap", tier.id)
-                attempts.append(
+                record_attempt(
                     AttemptV2(
                         tier.id,
                         "skipped_budget",
@@ -572,11 +672,15 @@ class ClientV2:
                         capability=c.compiled.capability,
                         cost=cost_trace_v2(cost_policy, quote, before, False),
                         timing=TimingV2(allocation, remaining, effective, None, False),
-                    )
+                    ),
+                    index,
+                    skipped=True,
                 )
                 last = fail(budget_error)
                 if not continues(budget_error):
                     return last
+                if observe is not None:
+                    next_fallback = (index, "budget")
                 continue
 
             def begin(
@@ -602,23 +706,35 @@ class ClientV2:
 
             w = c.compiled.wire
             credential = self._credentials.get(tier.provider, self._default_credentials.get(id(adapter), ""))
-            sent, deadline_spent = await _send_once(
-                _CompiledSender(
-                    adapter, c.compiled, before_send=begin, credential_override=tier.provider in self._credentials
-                ),
-                tier,
-                WireRequest(
-                    tier_id=w.tier_id,
-                    camp=w.camp,
-                    path=w.path,
-                    url=w.url,
-                    body=w.body,
-                ),
-                credential,
-                self._http,
-                cancel,
-                effective,
-            )
+            try:
+                sent, deadline_spent = await _send_once(
+                    _CompiledSender(
+                        adapter, c.compiled, before_send=begin, credential_override=tier.provider in self._credentials
+                    ),
+                    tier,
+                    WireRequest(
+                        tier_id=w.tier_id,
+                        camp=w.camp,
+                        path=w.path,
+                        url=w.url,
+                        body=w.body,
+                    ),
+                    credential,
+                    self._http,
+                    cancel,
+                    effective,
+                )
+            except asyncio.CancelledError:
+                if observe is not None and dispatch_started:
+                    observe(
+                        "urim.attempt",
+                        {
+                            "urim.tier.index": index,
+                            "urim.attempt.outcome": "cancelled",
+                            "urim.attempt.adapter_entered": True,
+                        },
+                    )
+                raise
             deadline_spent = deadline_spent or blocked_by_total
             spent = spent or (deadline_spent and not allocation_binds)
             if cancelled():
@@ -651,6 +767,26 @@ class ClientV2:
                     microsoft_decisions=microsoft_decisions,
                 )
             )
+            if decoded is not None and decoded.ok and _required_native_confidence:
+                confirmed = {
+                    outcome.id
+                    for outcome in decoded.projection.outcomes
+                    if isinstance(outcome, AnsweredV2)
+                    and outcome.answer.confidence.source == "native"
+                    and outcome.answer.confidence.native_value is not None
+                }
+                missing = next(
+                    (question_id for question_id in _required_native_confidence if question_id not in confirmed), None
+                )
+                if missing is not None:
+                    decoded = DecodedFailureV2(
+                        False,
+                        None,
+                        ErrorV2("nonconformant_response", f'native confidence missing for "{missing}"', tier.id),
+                        decoded.tier_id,
+                        decoded.request_id,
+                        decoded.raw,
+                    )
             assessments: tuple[MetricAssessmentV2, ...] | _Absent = ABSENT
             if decoded is not None and decoded.projection is not None:
                 target = next(t for t in policy.targets if t.tier_id == tier.id)
@@ -677,7 +813,7 @@ class ClientV2:
             if rid is not None:
                 request_ids[tier.id] = rid
             projection = ABSENT if decoded is None or decoded.projection is None else decoded.projection
-            attempts.append(
+            record_attempt(
                 AttemptV2(
                     tier.id,
                     "ok" if error is None else error.type,
@@ -698,7 +834,8 @@ class ClientV2:
                         else None,
                         dispatch_started,
                     ),
-                )
+                ),
+                index,
             )
             if decoded is not None and decoded.projection is not None:
                 rejected = (tier, decoded)
@@ -721,6 +858,8 @@ class ClientV2:
                 return last
             if error is None or not continues(error):
                 return last
+            if observe is not None:
+                next_fallback = (index, error.type)
         if last is not None and not last.ok and last.error.type == "budget":
             return last
         if last is not None and not last.ok and last.error.type == "acceptance_failed" and rejected is not None:

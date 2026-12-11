@@ -9,6 +9,7 @@ from .cuts import resolve_cuts
 from .decision_definition import CompactTier, DefinitionV2, OrderedDefinition, define_decision_v2
 
 # Explicit opt-in response boundary; existing client methods remain urim/1.
+from .decision_flow import DecisionFlow, FlowBranch, FlowPlan, FlowResult, FlowStep, define_decision_flow
 from .decision_types import (
     AttemptV2,
     CapabilityProfile,
@@ -241,3 +242,5 @@ __all__ += [
     "QuestionOption",
     "read_answer",
 ]
+
+__all__ += ["DecisionFlow", "FlowBranch", "FlowPlan", "FlowResult", "FlowStep", "define_decision_flow"]
