@@ -138,10 +138,7 @@ def _prepare(
     except Exception:
         return fail(ErrorV2("invalid_input", "input schema or preparation failed"))
     prepared_def = define_decision_v2(
-        contract=d.contract,
-        tiers=d.tiers,
-        questions=d.questions,
-        input=_Identity(schema),
+        contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema), image_field=d.image_field
     )
     compiled = []
     for tier in d.tiers:
@@ -712,13 +709,7 @@ class ClientV2:
                         adapter, c.compiled, before_send=begin, credential_override=tier.provider in self._credentials
                     ),
                     tier,
-                    WireRequest(
-                        tier_id=w.tier_id,
-                        camp=w.camp,
-                        path=w.path,
-                        url=w.url,
-                        body=w.body,
-                    ),
+                    WireRequest(tier_id=w.tier_id, camp=w.camp, path=w.path, url=w.url, body=w.body),
                     credential,
                     self._http,
                     cancel,

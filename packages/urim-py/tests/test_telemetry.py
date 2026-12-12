@@ -82,13 +82,7 @@ definition = define_decision(
     contract="private-contract-marker",
     tiers=[{"provider": scope["provider"], "model": scope["selector"]} for scope in (jev, openai)],
     input=json_schema_adapter({"type": "object"}, lambda _: []),
-    questions=(
-        BinaryQuestion(
-            id="flag",
-            instructions="private-question-marker",
-            criteria=None,
-        ),
-    ),
+    questions=(BinaryQuestion(id="flag", instructions="private-question-marker", criteria=None),),
 )
 credentials = {scope["provider"]: "private-key-marker" for scope in (jev, openai)}
 recovery, terminal = "private-recovered-input", "private-terminal-input"
@@ -130,13 +124,7 @@ def test_overlapping_decisions_have_distinct_active_parents():
                 200,
                 json={
                     "model": openai["reportedModel"],
-                    "answers": [
-                        {
-                            "type": "predicate",
-                            "name": "flag",
-                            "probability": 0.9,
-                        }
-                    ],
+                    "answers": [{"type": "predicate", "name": "flag", "probability": 0.9}],
                     "usage": {"input_tokens": 1, "output_tokens": 0},
                     "raw": "private-response-marker",
                 },
@@ -145,10 +133,7 @@ def test_overlapping_decisions_have_distinct_active_parents():
         try:
             async with httpx.AsyncClient(transport=httpx.MockTransport(fetch)) as http:
                 client = UrimClient(
-                    routing=routing,
-                    credentials=credentials,
-                    http=http,
-                    telemetry=application_telemetry(tracer),
+                    routing=routing, credentials=credentials, http=http, telemetry=application_telemetry(tracer)
                 )
 
                 async def decide(scenario, parent):
@@ -269,12 +254,7 @@ def test_skip_early_error_and_cancel_end_one_span_each(capture):
             assert [attempt.outcome for attempt in skipped.attempts] == ["skipped_unsupported"]
             assert sends == 0
 
-            client = UrimClient(
-                routing=routing,
-                telemetry=telemetry,
-                credentials=credentials,
-                http=http,
-            )
+            client = UrimClient(routing=routing, telemetry=telemetry, credentials=credentials, http=http)
             early = await client.decide(definition, {}, routing_context=[])
             assert not early.ok and early.error.type == ErrorCode.INVALID_INPUT.value
             cancel = asyncio.Event()
@@ -298,11 +278,7 @@ def test_skip_early_error_and_cancel_end_one_span_each(capture):
                 raise boom
 
             exceptional = UrimClient(
-                routing=routing,
-                telemetry=telemetry,
-                credentials=credentials,
-                http=http,
-                now=broken_clock,
+                routing=routing, telemetry=telemetry, credentials=credentials, http=http, now=broken_clock
             )
             with pytest.raises(RuntimeError) as raised:
                 await exceptional.decide(definition, {})
@@ -382,11 +358,7 @@ def test_tracing_and_observer_failures_preserve_result_wire_dispatch_and_lock(ca
                     credentials=credentials,
                     http=http,
                     now=lambda: 0,
-                    hook_ids=HookIds(
-                        input="input-fixture",
-                        transport="transport-fixture",
-                        clock="clock-fixture",
-                    ),
+                    hook_ids=HookIds(input="input-fixture", transport="transport-fixture", clock="clock-fixture"),
                     telemetry=None if selected is None else application_telemetry(selected),
                 )
                 lock = serialize_execution_lock(create_execution_lock(client.emit(definition)))
@@ -418,10 +390,7 @@ def test_out_of_contract_adapter_error_code_is_bounded(capture):
             raise error
 
     client = UrimClient(
-        routing=routing,
-        credentials=credentials,
-        adapters=[Adapter()],
-        telemetry=application_telemetry(tracer),
+        routing=routing, credentials=credentials, adapters=[Adapter()], telemetry=application_telemetry(tracer)
     )
     result = asyncio.run(client.decide(definition, {"text": "private-test-input"}))
     assert not result.ok
@@ -438,14 +407,7 @@ def test_conditional_unsupported_routing_skip_precedes_dispatch(capture):
         selection=RoutingSelection(
             otherwise=targets[0].tier_id,
             on_failure=(),
-            rules=(
-                RoutingRule(
-                    id="peak",
-                    field="callsPerMinute",
-                    at_least=500,
-                    tier_id=targets[1].tier_id,
-                ),
-            ),
+            rules=(RoutingRule(id="peak", field="callsPerMinute", at_least=500, tier_id=targets[1].tier_id),),
         ),
     )
     authored = define_decision(
@@ -478,10 +440,7 @@ def test_conditional_unsupported_routing_skip_precedes_dispatch(capture):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fetch)) as http:
             client = UrimClient(
-                routing=conditional,
-                credentials=credentials,
-                http=http,
-                telemetry=application_telemetry(tracer),
+                routing=conditional, credentials=credentials, http=http, telemetry=application_telemetry(tracer)
             )
             return await client.decide(authored, {}, routing_context={"callsPerMinute": 612})
 
@@ -499,14 +458,7 @@ def test_conditional_unsupported_routing_skip_precedes_dispatch(capture):
                 "urim.attempt.adapter_entered": False,
             },
         ),
-        (
-            "urim.attempt",
-            {
-                "urim.tier.index": 0,
-                "urim.attempt.outcome": "ok",
-                "urim.attempt.adapter_entered": True,
-            },
-        ),
+        ("urim.attempt", {"urim.tier.index": 0, "urim.attempt.outcome": "ok", "urim.attempt.adapter_entered": True}),
     ]
 
 
@@ -535,13 +487,7 @@ def test_traces_whole_flow_fallback_and_rejects_production_before_sending(captur
         routing,
         targets=tuple(
             replace(
-                t,
-                capability=replace(
-                    t.capability,
-                    question_kinds=("choice",),
-                    max_questions=3,
-                    max_choice_options=2,
-                ),
+                t, capability=replace(t.capability, question_kinds=("choice",), max_questions=3, max_choice_options=2)
             )
             for t in targets
         ),
@@ -596,11 +542,7 @@ def test_traces_whole_flow_fallback_and_rejects_production_before_sending(captur
             assert result.disposition == "manual_review"
             assert sends == [jev["endpoint"], openai["endpoint"]]
 
-            prod = UrimClient(
-                **options,
-                mode="prod",
-                registrations=(UrimRegistration(flow._definition, lock),),
-            )
+            prod = UrimClient(**options, mode="prod", registrations=(UrimRegistration(flow._definition, lock),))
             plan = prod.explain(flow, ticket)
             rejection = await prod.decide(flow, ticket)
             assert not plan.ok and plan.error.type == ErrorCode.LOCK_VIOLATION.value

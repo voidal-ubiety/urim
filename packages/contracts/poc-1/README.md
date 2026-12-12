@@ -187,3 +187,13 @@ documented conservative key/value counting. [System One model documentation](htt
 distinguishes default and header-enabled context limits. Exact native token/context eligibility
 requires an applicable measurement/admission mechanism; guessed token ratios do not establish it.
 No new live/model/account or immutable serving-revision evidence was collected.
+
+### Jev image input
+
+For `jev-preview` with an image field, set the following member on both the routing target
+and its capability profile. The SDK compares those scopes before compiling the request.
+Missing, disabled, or mismatched headers prevent dispatch.
+
+```json
+"featureHeaders": { "TypeSafe-Danger-Zone-Images": "true" }
+```

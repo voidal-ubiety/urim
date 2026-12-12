@@ -59,11 +59,7 @@ def as_json(r):
             "fallback": to_json(r.fallback),
             "thresholds": to_json(r.thresholds),
         }
-    return {
-        "ok": False,
-        "error": {"type": r.error.type, "tier": r.error.tier},
-        "attempts": to_json(r.attempts),
-    }
+    return {"ok": False, "error": {"type": r.error.type, "tier": r.error.tier}, "attempts": to_json(r.attempts)}
 
 
 @pytest.mark.parametrize("v", V, ids=[v["name"] for v in V])

@@ -124,10 +124,7 @@ def test_capability_rejection(patch):
 def test_conditional_scopes():
     t, d, p = setup(seed())
     conditional = replace(
-        p,
-        revision="conditional",
-        api_version="test-v2",
-        feature_headers={"X-Feature-Mode": "enabled"},
+        p, revision="conditional", api_version="test-v2", feature_headers={"X-Feature-Mode": "enabled"}
     )
     good = dict(
         capability=conditional,
@@ -232,15 +229,7 @@ def test_snapshots():
     request = seed()
     criteria = BinaryCriteria(yes="before", no="n")
     request = replace(
-        request,
-        family="systemone",
-        questions=(
-            BinaryQuestion(
-                id="flag",
-                instructions="flag",
-                criteria=criteria,
-            ),
-        ),
+        request, family="systemone", questions=(BinaryQuestion(id="flag", instructions="flag", criteria=criteria),)
     )
     t, d, p = setup(request)
     state = {"text": "before"}
@@ -285,12 +274,7 @@ def test_opaque_ids_tiers_and_definitions():
     assert not compile_request_v2(bad, t.id, {}, capability=p, endpoint=p.endpoint).ok
     for questions in [(request.questions[0], request.questions[0]), (replace(request.questions[0], id=False),)]:
         with pytest.raises(Exception) as error:
-            define_decision_v2(
-                contract=d.contract,
-                tiers=d.tiers,
-                input=d.input,
-                questions=questions,
-            )
+            define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=questions)
         assert error.value.type == "invalid_definition"
 
 
@@ -308,24 +292,11 @@ def test_lower_and_common_bounds():
         qs = tuple(replace(base, id=str(i)) for i in range(n))
         if valid:
             assert (
-                len(
-                    define_decision_v2(
-                        contract=d.contract,
-                        tiers=d.tiers,
-                        input=d.input,
-                        questions=qs,
-                    ).questions
-                )
-                == n
+                len(define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs).questions) == n
             )
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(
-                    contract=d.contract,
-                    tiers=d.tiers,
-                    input=d.input,
-                    questions=qs,
-                )
+                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs)
             assert error.value.type == "invalid_definition"
     for kind, n, valid in [
         ("choice", 255, True),
@@ -336,33 +307,15 @@ def test_lower_and_common_bounds():
     ]:
         options = tuple(QuestionOption(str(i), "d") for i in range(n))
         q = (
-            ChoiceQuestion(
-                id="q",
-                instructions="q",
-                options=options,
-            )
+            ChoiceQuestion(id="q", instructions="q", options=options)
             if kind == "choice"
-            else OrdinalQuestion(
-                id="q",
-                instructions="q",
-                levels=options,
-            )
+            else OrdinalQuestion(id="q", instructions="q", levels=options)
         )
         if valid:
-            assert define_decision_v2(
-                contract=d.contract,
-                tiers=d.tiers,
-                input=d.input,
-                questions=[q],
-            ).questions
+            assert define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q]).questions
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(
-                    contract=d.contract,
-                    tiers=d.tiers,
-                    input=d.input,
-                    questions=[q],
-                )
+                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q])
             assert error.value.type == "invalid_definition"
 
 
@@ -372,11 +325,108 @@ def test_null_selections_and_unicode_text_units():
     assert compile_request_v2(d, t.id, {}, capability=p, endpoint=p.endpoint).ok
     t, d, p = setup(seed())
     for kwargs in [{"acceptance": None}, {"capture_raw": None}]:
-        assert not compile_request_v2(
-            d,
+        assert not compile_request_v2(d, t.id, {}, capability=p, endpoint=p.endpoint, **kwargs).ok
+
+
+def test_explicit_png_is_native_content():
+    request = from_json(RequestV2, next(v for v in CASES if v["id"] == "decisions_binary_request")["request"])
+    t, d, p = setup(replace(request, model=OPENAI.model))
+    visual = replace(d, image_field="photo")
+    photo = "data:image/png;base64,iVBORw0KGgo="
+    state = {"text": "Inspect", "count": 3, "photo": photo}
+    result = compile_request_v2(visual, t.id, state, capability=p, endpoint=p.endpoint)
+    assert result.ok
+    assert to_json(result.compiled.wire)["body"]["input"][0]["content"] == [
+        {"type": "input_text", "text": '{"count":3,"text":"Inspect"}'},
+        {"type": "input_image", "image_url": photo},
+    ]
+    for bad in (None, "", "https://example.invalid/image", "data:image/png;base64,!"):
+        rejected = compile_request_v2(visual, t.id, {"photo": bad}, capability=p, endpoint=p.endpoint)
+        assert rejected.error.type == "invalid_input"
+
+
+@pytest.mark.parametrize("photo", ["data:image/png;base64,iVBORw0KGgo=", "data:image/jpeg;base64,/9j/4AD/2Q=="])
+def test_stock_client_sends_native_image_for_decision_and_flow(photo):
+    import asyncio
+
+    import httpx
+
+    from urim import (
+        ChoiceQuestion,
+        FlowBranch,
+        QuestionOption,
+        RoutingPolicy,
+        RoutingTarget,
+        UrimClient,
+        define_decision,
+        define_decision_flow,
+    )
+
+    request = from_json(RequestV2, next(v for v in CASES if v["id"] == "decisions_binary_request")["request"])
+    t, d, profile = setup(replace(request, model=OPENAI.model))
+    routing = RoutingPolicy(targets=(RoutingTarget(t.id, profile, endpoint=profile.endpoint),))
+    question = ChoiceQuestion(
+        id="color", instructions="Which color?", options=(QuestionOption("red", "Red"), QuestionOption("blue", "Blue"))
+    )
+    spec = dict(contract="demo.color", tiers=[t], input=d.input, image_field="photo")
+    ordinary = define_decision(**spec, questions=[question])
+    flow = define_decision_flow(**spec, start=FlowBranch(question=question, cases={"red": "hold", "blue": "pass"}))
+    bodies = []
+
+    def respond(req):
+        bodies.append(json.loads(req.content))
+        answer = {
+            "name": "color",
+            "type": "choice",
+            "choice": "red",
+            "confidence": 1,
+            "probabilities": [{"value": "red", "probability": 1}, {"value": "blue", "probability": 0}],
+        }
+        return httpx.Response(
+            200, json={"model": t.model, "usage": {"input_tokens": 3, "output_tokens": 1}, "answers": [answer]}
+        )
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            client = UrimClient(routing=routing, credentials={"openai": "fixture"}, http=http)
+            assert (await client.decide(ordinary, {"photo": photo})).ok
+            assert (await client.decide(flow, {"photo": photo})).disposition == "hold"
+            assert (await client.decide(ordinary, {})).error.type == "invalid_input"
+            for invalid in (
+                "data:image/png;base64,/9j/4AD/2Q==",
+                "data:image/jpeg;base64,iVBORw0KGgo=",
+                "data:image/jpeg;base64,!",
+            ):
+                assert (await client.decide(flow, {"photo": invalid})).error.type == "invalid_input"
+
+    asyncio.run(exercise())
+    assert len(bodies) == 2
+    assert all(b["input"][0]["content"][1] == {"type": "input_image", "image_url": photo} for b in bodies)
+
+
+def test_jev_images_require_the_reviewed_feature_header_on_both_scopes():
+    registry = Path(__file__).resolve().parents[2] / "conformance/built-in-providers.json"
+    provider = json.loads(registry.read_text())["systemone"]["provider"]
+    request = from_json(RequestV2, next(v for v in CASES if v["id"] == "decisions_binary_request")["request"])
+    base, d, p = setup(replace(request, model="jev-preview", family="systemone"))
+    t = tier(
+        provider=provider, model=base.model, version=base.version, camp=base.camp, question_types=base.question_types
+    )
+    visual = replace(d, tiers=(t,), image_field="photo")
+    enabled = {provider + "-danger-zone-images": "true"}
+    disabled = {provider + "-danger-zone-images": "false"}
+
+    def compile(headers, reviewed):
+        return compile_request_v2(
+            visual,
             t.id,
-            {},
-            capability=p,
+            {"photo": "data:image/png;base64,iVBORw0KGgo="},
             endpoint=p.endpoint,
-            **kwargs,
-        ).ok
+            feature_headers=headers,
+            capability=replace(p, provider=provider, feature_headers=reviewed),
+        )
+
+    for headers, reviewed in (({}, {}), (enabled, {}), ({}, enabled), (disabled, disabled)):
+        assert compile(headers, reviewed).error.type == "invalid_definition"
+    result = compile(enabled, enabled)
+    assert result.ok and dict(result.compiled.wire.headers) == enabled

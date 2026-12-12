@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "urim"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Client library for decision models: define a decision once in code, call it through provider tiers, get typed answers."
 readme = "README.md"
 license = "Apache-2.0"
@@ -55,4 +55,7 @@ files = ["src", "tests/test_package.py"]
 mypy_path = "src"
 
 [tool.setuptools.package-data]
-urim = ["py.typed"]
+urim = ["py.typed", "CLI.md"]
+
+[tool.setuptools.data-files]
+"share/man/man1" = ["man/urim.1"]

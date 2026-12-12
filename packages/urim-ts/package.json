@@ -1,6 +1,6 @@
 {
   "name": "@voidal-ubiety/urim",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Client library for decision models: define a decision once in code, call it through provider tiers, get typed answers.",
   "license": "Apache-2.0",
   "keywords": ["llm", "decisions", "classification", "confidence", "ai"],
@@ -24,6 +24,10 @@
   },
   "bin": {
     "urim": "dist/bin/urim.js"
+  },
+  "man": ["./man/urim.1"],
+  "imports": {
+    "#cli-manual": "./CLI.md"
   },
   "exports": {
     ".": {
@@ -54,6 +58,8 @@
   },
   "files": [
     "dist",
+    "CLI.md",
+    "man/urim.1",
     "LICENSE",
     "NOTICE"
   ],

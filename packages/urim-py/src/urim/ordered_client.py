@@ -25,11 +25,7 @@ from .vocabulary import ClientMode
 
 _Disposition = TypeVar("_Disposition", bound=str)
 
-_QUESTION_TYPES: dict[str, QuestionType] = {
-    "binary": "noul",
-    "choice": "choice",
-    "ordinal": "score",
-}
+_QUESTION_TYPES: dict[str, QuestionType] = {"binary": "noul", "choice": "choice", "ordinal": "score"}
 
 
 @dataclass(frozen=True)
@@ -115,6 +111,7 @@ class UrimClient:
             input=definition.input,
             questions=definition.questions,
             prepare=definition.prepare,
+            image_field=definition.image_field,
         )
 
     def emit(self, definition: DefinitionV2 | OrderedDefinition) -> EmittedV2:

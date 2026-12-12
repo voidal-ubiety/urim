@@ -52,21 +52,19 @@ def test_providers_to_a_py_file_writes_a_python_module():
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
 def test_console_help_prints_usage_and_exits_0(flag):
-    r = subprocess.run(
-        [sys.executable, "-m", "urim", flag],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    r = subprocess.run([sys.executable, "-m", "urim", flag], capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("usage:\n  urim providers ")
     assert r.stderr == ""
 
 
-def test_help_lists_only_providers_and_retired_commands_do_not_load_inputs():
+def test_help_lists_provider_generation_and_comparison_and_retired_commands_do_not_load_inputs():
     help_io = MemIo({})
     assert main(["--help"], help_io) == 0
-    assert help_io.stdout == ["usage:", "  urim providers --registry <registry.json> --out <file.ts>"]
+    assert any("urim man" in line for line in help_io.stdout)
+    assert help_io.stdout[1].startswith("  urim providers ")
+    assert help_io.stdout[2].startswith("  urim eval compare ")
+    assert help_io.stdout[3].startswith("  urim eval inspect ")
     for argv in (
         ["emit", "unreadable.py", "--out", "retired"],
         [
@@ -85,3 +83,36 @@ def test_help_lists_only_providers_and_retired_commands_do_not_load_inputs():
         assert io.stdout == []
         assert io.stderr == help_io.stdout
         assert io.files == {}
+
+
+def test_compare_rejects_ambiguous_transport_selection_before_reading_a_case_or_decision():
+    io = MemIo({})
+    assert (
+        main(
+            [
+                "eval",
+                "compare",
+                "--decision",
+                "decision.py",
+                "--cases",
+                "cases.jsonl",
+                "--out",
+                "report.jsonl",
+                "--live",
+                "--recordings",
+                "native.jsonl",
+            ],
+            io,
+        )
+        == 1
+    )
+    assert "at most one transport mode" in io.stderr[0]
+
+
+@pytest.mark.parametrize("argv", [["eval", "compare", "-h"], ["help", "eval", "compare"], ["man"]])
+def test_offline_manual(argv):
+    io = MemIo({})
+    assert main(argv, io) == 0
+    assert "SVG charts beside the Markdown file" in "\n".join(io.stdout)
+    assert io.files == {}
+    assert main(["help", "eval", "typo"], MemIo({})) == 1

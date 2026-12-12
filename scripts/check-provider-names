@@ -23,6 +23,9 @@ packages/conformance/decision-flow/consumer.py
 packages/conformance/decision-flow/refund.json
 packages/conformance/first-user.mts
 packages/conformance/first_user.py
+packages/conformance/provider-eval/check.py
+packages/conformance/provider-eval/grouped-price.json
+packages/conformance/provider-eval/oracle.json
 '
 # Publicly synced prefixes, one per line (empty = every tracked file). No arrays: bash 3.2 + set -u.
 scope=""

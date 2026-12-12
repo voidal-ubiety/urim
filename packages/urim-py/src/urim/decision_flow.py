@@ -104,6 +104,7 @@ def define_decision_flow(
     input: SchemaAdapter,
     tiers: Sequence[Tier | CompactTier],
     start: FlowBranch[Any, _Disposition],
+    image_field: str | None = None,
     required_native_confidence: Sequence[str] = (),
 ) -> DecisionFlow[_Disposition]:
     if not isinstance(start, FlowBranch):
@@ -171,9 +172,6 @@ def define_decision_flow(
         _invalid("native confidence must name distinct flow questions")
 
     definition = capture_ordered_definition(
-        contract=contract,
-        tiers=tiers,
-        input=input,
-        questions=questions,
+        contract=contract, tiers=tiers, input=input, questions=questions, image_field=image_field
     )
     return DecisionFlow(definition, start.question.id, MappingProxyType(graph), tuple(required_native_confidence))

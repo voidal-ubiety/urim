@@ -1,21 +1,11 @@
 import { FlowBranch, QuestionKind, type ChoiceQuestion } from "@voidal-ubiety/urim";
 
-enum Destination {
-  Original = "original",
-  Changed = "changed",
-}
-enum CardStatus {
-  NoReport = "no_report",
-}
-enum Disposition {
-  Billing = "billing",
-  ManualReview = "manual_review",
-}
+enum Destination { Original = "original", Changed = "changed" }
+enum CardStatus { NoReport = "no_report" }
+enum Disposition { Billing = "billing", ManualReview = "manual_review" }
 
 const question = {
-  id: "refund_destination",
-  kind: QuestionKind.Choice,
-  instructions: "Where does the ticket ask to be refunded?",
+  id: "refund_destination", kind: QuestionKind.Choice, instructions: "Where does the ticket ask to be refunded?",
   options: [
     { id: Destination.Original, description: "Original payment method" },
     { id: Destination.Changed, description: "Different payment method" },
