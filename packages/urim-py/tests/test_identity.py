@@ -29,13 +29,25 @@ def test_wrong_descriptor_pin():
         tiers=(LockTier(JEV.id, "sha256:deliberately-wrong"),),
     )
     with pytest.raises(urim.UrimError) as e:
-        urim.create_client(mode="prod", decisions=[legacy], locks=[lock], adapters=[fake_provider({})])
+        urim.create_client(
+            mode="prod",
+            decisions=[legacy],
+            locks=[lock],
+            adapters=[fake_provider({})],
+        )
     assert e.value.type == "lock_violation"
 
 
 @run
 async def test_fit_known_pin():
-    r = await run_fit(d=legacy, cases=[], adapters=[fake_provider({})], repeat=1, yes=True, now=lambda: 0)
+    r = await run_fit(
+        d=legacy,
+        cases=[],
+        adapters=[fake_provider({})],
+        repeat=1,
+        yes=True,
+        now=lambda: 0,
+    )
     assert r.status == "ok"
     assert r.lock.tiers[0].descriptor_hash is not None
 
@@ -46,8 +58,16 @@ def fixture():
         tiers=[JEV],
         input=urim.json_schema_adapter({"type": "object"}, lambda v: []),
         questions=[
-            BinaryQuestion(id="10", instructions="First?", criteria=None),
-            BinaryQuestion(id="2", instructions="Second?", criteria=None),
+            BinaryQuestion(
+                id="10",
+                instructions="First?",
+                criteria=None,
+            ),
+            BinaryQuestion(
+                id="2",
+                instructions="Second?",
+                criteria=None,
+            ),
         ],
     )
     cap = CapabilityProfile(
@@ -97,9 +117,17 @@ def fixture():
 
 
 def prod(d, p, a, **extra):
-    deps = {"adapters": [a], "hook_ids": urim.HookIds(input="fixture/input-1"), **extra}
+    deps = {
+        "adapters": [a],
+        "hook_ids": urim.HookIds(input="fixture/input-1"),
+        **extra,
+    }
     lock = urim.create_execution_lock(urim.create_client_v2(**deps).emit(d, p))
-    return urim.create_client_v2(**deps, mode="prod", registrations=[urim.RegistrationV2(d, p, lock)])
+    return urim.create_client_v2(
+        **deps,
+        mode="prod",
+        registrations=[urim.RegistrationV2(d, p, lock)],
+    )
 
 
 def test_descriptive_lock_apis_preserve_versioned_parsing_and_identity_validation():
@@ -166,7 +194,11 @@ def test_old_response_transport_declarations_require_regeneration():
         parsed = urim.parse_execution_lock(value)
         if parsed.ok:
             with pytest.raises(urim.UrimError) as error:
-                urim.create_client_v2(**deps, mode="prod", registrations=[urim.RegistrationV2(d, p, parsed.value)])
+                urim.create_client_v2(
+                    **deps,
+                    mode="prod",
+                    registrations=[urim.RegistrationV2(d, p, parsed.value)],
+                )
             assert error.value.type == "lock_violation"
         else:
             assert kind == "response"
@@ -333,16 +365,32 @@ async def test_v1_fit_changed_and_legacy():
 
     try:
         with pytest.raises(urim.UrimError) as e:
-            await run_fit(d=legacy, cases=[], adapters=[fake_provider({})], repeat=1, yes=True, now=now)
+            await run_fit(
+                d=legacy,
+                cases=[],
+                adapters=[fake_provider({})],
+                repeat=1,
+                yes=True,
+                now=now,
+            )
         assert e.value.type == "lock_violation"
     finally:
         DESCRIPTORS[JEV.provider] = old
     from urim.types import ABSENT
 
     for tiers in (ABSENT, (LockTier(JEV.id, None),)):
-        lock = Lock(contract=ContractRef(legacy.contract, urim.emit(legacy).hash), cuts={}, tiers=tiers)
+        lock = Lock(
+            contract=ContractRef(legacy.contract, urim.emit(legacy).hash),
+            cuts={},
+            tiers=tiers,
+        )
         assert urim.parse_lock(to_json(lock)).ok
-        urim.create_client(mode="prod", decisions=[legacy], locks=[lock], adapters=[fake_provider({})])
+        urim.create_client(
+            mode="prod",
+            decisions=[legacy],
+            locks=[lock],
+            adapters=[fake_provider({})],
+        )
 
 
 @run
@@ -352,7 +400,11 @@ async def test_v1_pin_after_send():
     import json
 
     pin = json.loads(pin["json"])["pins"][0]["descriptorHash"]
-    lock = Lock(contract=ContractRef(legacy.contract, urim.emit(legacy).hash), cuts={}, tiers=(LockTier(JEV.id, pin),))
+    lock = Lock(
+        contract=ContractRef(legacy.contract, urim.emit(legacy).hash),
+        cuts={},
+        tiers=(LockTier(JEV.id, pin),),
+    )
 
     class Adapter:
         provider = "*"
@@ -363,9 +415,12 @@ async def test_v1_pin_after_send():
             return WireReply(200, {}, {}, 0)
 
     try:
-        r = await urim.create_client(mode="prod", decisions=[legacy], locks=[lock], adapters=[Adapter()]).decide(
-            legacy, {"report": "x"}
-        )
+        r = await urim.create_client(
+            mode="prod",
+            decisions=[legacy],
+            locks=[lock],
+            adapters=[Adapter()],
+        ).decide(legacy, {"report": "x"})
         assert not r.ok and r.error.type == "lock_violation" and len(r.attempts) == 1
     finally:
         DESCRIPTORS[JEV.provider] = old
@@ -391,7 +446,13 @@ def test_policy_identity_changes():
 
 def test_unknown_registry_names():
     d, p, a = fixture()
-    tier = urim.tier(provider="constructor", model="synthetic", version="1", camp="systemone", question_types=["noul"])
+    tier = urim.tier(
+        provider="constructor",
+        model="synthetic",
+        version="1",
+        camp="systemone",
+        question_types=["noul"],
+    )
     d = replace(d, tiers=(tier,))
     p = replace(
         p,
@@ -419,7 +480,12 @@ async def test_shipped_adapter_registration_and_rotation():
     from urim.adapters import http_adapter
 
     d, p, _ = fixture()
-    observed = {"calls": 0, "parses": 0, "prepares": 0, "settled": 0}
+    observed = {
+        "calls": 0,
+        "parses": 0,
+        "prepares": 0,
+        "settled": 0,
+    }
 
     class Input:
         def parse(self, v):
@@ -474,14 +540,27 @@ async def test_shipped_adapter_registration_and_rotation():
         lock = urim.create_execution_lock(emitted)
         assert not any(observed.values()) and "synthetic-credential" not in emitted.json
         registrations = [urim.RegistrationV2(d, p, lock)]
-        before = urim.create_client_v2(**deps, mode="prod", registrations=registrations)
+        before = urim.create_client_v2(
+            **deps,
+            mode="prod",
+            registrations=registrations,
+        )
         env[FAKE_ENV] = "synthetic-credential-2"
-        after = urim.create_client_v2(**deps, mode="prod", registrations=registrations)
+        after = urim.create_client_v2(
+            **deps,
+            mode="prod",
+            registrations=registrations,
+        )
         for client in (before, after):
             assert (await client.decide(d, {}, p)).ok
             await client.flush()
             assert client.emit(d, p).hash == emitted.hash
-        assert observed == {"calls": 2, "parses": 2, "prepares": 2, "settled": 2}
+        assert observed == {
+            "calls": 2,
+            "parses": 2,
+            "prepares": 2,
+            "settled": 2,
+        }
 
 
 @run

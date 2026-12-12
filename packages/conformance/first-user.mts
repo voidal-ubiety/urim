@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import {
-  CapabilityProfileVersion, CapabilitySupport, ErrorCode, NativeCamp, Provider, QuestionKind,
-  RequestAdapterRevision, UrimClient, defineDecision, readAnswer,
-  type CapabilityProfile, type ChoiceQuestion, type DecisionResult, type RoutingPolicy, type SchemaAdapter,
+  CapabilityProfileVersion,
+  CapabilitySupport,
+  ErrorCode,
+  NativeCamp,
+  Provider,
+  QuestionKind,
+  RequestAdapterRevision,
+  UrimClient,
+  defineDecision,
+  readAnswer,
+  type CapabilityProfile,
+  type ChoiceQuestion,
+  type DecisionResult,
+  type RoutingPolicy,
+  type SchemaAdapter,
 } from "@voidal-ubiety/urim";
 
 enum Queue {
@@ -13,10 +25,15 @@ enum Queue {
 
 type Ticket = { text: string };
 const input: SchemaAdapter<Ticket> = {
-  parse: value => value !== null && typeof value === "object" && "text" in value && typeof value.text === "string"
-    ? { ok: true, value: { text: value.text } }
-    : { ok: false, issues: [{ path: "text", message: "Expected a ticket message" }] },
-  toJSONSchema: () => ({ type: "object", properties: { text: { type: "string" } }, required: ["text"] }),
+  parse: (value) =>
+    value !== null && typeof value === "object" && "text" in value && typeof value.text === "string"
+      ? { ok: true, value: { text: value.text } }
+      : { ok: false, issues: [{ path: "text", message: "Expected a ticket message" }] },
+  toJSONSchema: () => ({
+    type: "object",
+    properties: { text: { type: "string" } },
+    required: ["text"],
+  }),
 };
 const team: ChoiceQuestion<Queue> = {
   id: "team",
@@ -32,17 +49,37 @@ const provider = Provider.TypeSafe;
 const model = "jev-latest";
 const endpoint = "https://api.typesafe.ai/v1/systemone";
 const definition = defineDecision({
-  contract: "support.triage", input, questions: [team], tiers: [{ provider, model }],
+  contract: "support.triage",
+  input,
+  questions: [team],
+  tiers: [{ provider, model }],
 });
 const capability: CapabilityProfile = {
-  id: "triage-fixture", revision: "1", profile: CapabilityProfileVersion.Poc1,
-  adapterRevision: RequestAdapterRevision.Request1, provider, family: NativeCamp.Systemone,
-  model, endpoint, apiVersion: null, featureHeaders: {}, support: CapabilitySupport.Supported,
-  questionKinds: [QuestionKind.Choice], maxQuestions: 1, maxChoiceOptions: 3, maxOrdinalLevels: null,
+  id: "triage-fixture",
+  revision: "1",
+  profile: CapabilityProfileVersion.Poc1,
+  adapterRevision: RequestAdapterRevision.Request1,
+  provider,
+  family: NativeCamp.Systemone,
+  model,
+  endpoint,
+  apiVersion: null,
+  featureHeaders: {},
+  support: CapabilitySupport.Supported,
+  questionKinds: [QuestionKind.Choice],
+  maxQuestions: 1,
+  maxChoiceOptions: 3,
+  maxOrdinalLevels: null,
   sources: ["https://example.invalid/support-triage"],
 };
 const routing: RoutingPolicy = {
-  targets: [{ tierId: `${provider}/${model}@fixture-1`, endpoint, capability }],
+  targets: [
+    {
+      tierId: `${provider}/${model}@fixture-1`,
+      endpoint,
+      capability,
+    },
+  ],
 };
 
 const ticket = { text: "I was charged twice." };
@@ -59,9 +96,20 @@ const client = new UrimClient({
     assert.deepEqual(Object.keys(request.questions.team.criteria), Object.values(Queue));
     if (sends === 2) return Response.json({}, { status: 401 });
     return Response.json({
-      model: "jev-1.14.0", usage: { input_tokens: 8, output_tokens: 0 },
-      answers: { team: { type: "choice", choice: "billing", confidence: 0.65,
-        probabilities: { billing: 0.8, technical: 0.15, fraud: 0.05 } } },
+      model: "jev-1.14.0",
+      usage: { input_tokens: 8, output_tokens: 0 },
+      answers: {
+        team: {
+          type: "choice",
+          choice: "billing",
+          confidence: 0.65,
+          probabilities: {
+            billing: 0.8,
+            technical: 0.15,
+            fraud: 0.05,
+          },
+        },
+      },
     });
   },
 });

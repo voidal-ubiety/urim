@@ -318,7 +318,13 @@ def _request_cost(
     output_rate = None if rate is None or isinstance(rate.per_m_output_tokens, _Absent) else rate.per_m_output_tokens
     result = {
         "currency": rate.currency if rate is not None else None if budget is None else budget.currency,
-        "price_table": None if table is None else {"id": table.id, "as_of": table.as_of, "url": table.url},
+        "price_table": None
+        if table is None
+        else {
+            "id": table.id,
+            "as_of": table.as_of,
+            "url": table.url,
+        },
         "price_source": None if rate is None or isinstance(rate.source, _Absent) else rate.source,
         "per_call": per_call,
         "per_m_input_tokens": input_rate,
@@ -339,7 +345,12 @@ def _request_cost(
             amount, source = decimal_v2(estimate), "estimated_from_usage"
         else:
             reason = "unrepresentable_cost"
-    return {**result, "amount": amount, "source": source, "reason": reason}
+    return {
+        **result,
+        "amount": amount,
+        "source": source,
+        "reason": reason,
+    }
 
 
 def _questions(
@@ -410,7 +421,11 @@ async def _trial(
                 targets=(target,),
                 on=(),
                 skip_unsupported=True,
-                selection=RoutingSelection(rules=(), otherwise=tier, on_failure=()),
+                selection=RoutingSelection(
+                    rules=(),
+                    otherwise=tier,
+                    on_failure=(),
+                ),
             ),
             http=http,
             env=None if live else {},
@@ -466,7 +481,11 @@ async def _trial(
         status = "missing_credentials"
 
     model = (
-        {"requested": capability.model, "returned": None, "resolved": None}
+        {
+            "requested": capability.model,
+            "returned": None,
+            "resolved": None,
+        }
         if envelope is None
         else eval_from_json(to_json(envelope.model_identity))
     )
@@ -532,7 +551,14 @@ def _summarize_target(
         "target": target.tier_id,
         "provider": capability.provider,
         "requested_model": capability.model,
-        "returned_models": [{"id": id, "trials": len(keys), "keys": keys} for id, keys in revisions.items()],
+        "returned_models": [
+            {
+                "id": id,
+                "trials": len(keys),
+                "keys": keys,
+            }
+            for id, keys in revisions.items()
+        ],
         "distinct_selections": len({stringify(row["observed"]) for row in own if row["observed"] is not None}),
         "alias_drift": sum(id is not None for id in revisions) > 1,
         "unknown_version_trials": sum(row["model"]["resolved"] is None for row in own),
@@ -660,7 +686,11 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
     for target, _ in targets:
         assert target.capability is not None
         listed.append(
-            {"id": target.tier_id, "provider": target.capability.provider, "requested_model": target.capability.model}
+            {
+                "id": target.tier_id,
+                "provider": target.capability.provider,
+                "requested_model": target.capability.model,
+            }
         )
     planned = len(cases) * len(targets) * options.repeats
     if planned > 2**53 - 1:

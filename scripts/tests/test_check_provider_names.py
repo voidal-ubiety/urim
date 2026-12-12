@@ -15,7 +15,10 @@ def git(repo: Path, *args: str) -> None:
 
 def run(repo: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(SCRIPT), str(repo)], check=False, capture_output=True, text=True
+        ["bash", str(SCRIPT), str(repo)],
+        check=False,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -68,9 +71,7 @@ def test_contract_documentation_can_cite_its_native_sources(repo: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["cases.json", "contract.ts", "nested/README.md"])
-def test_contract_documentation_exception_does_not_allow_fixture_or_code_names(
-    repo: Path, name: str
-) -> None:
+def test_contract_documentation_exception_does_not_allow_fixture_or_code_names(repo: Path, name: str) -> None:
     path = repo / "packages/contracts/poc-1" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{NAME}\n")

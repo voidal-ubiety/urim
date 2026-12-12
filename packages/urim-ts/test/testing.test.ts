@@ -4,12 +4,18 @@ import { fakeProvider, encodeRequest, decodeReply, UrimError } from "../src/inde
 import { triage, JEV, CLEF } from "./fixtures.ts";
 import { triageOk } from "./wire.ts";
 
-const io = () => ({ signal: new AbortController().signal, fetch: globalThis.fetch, credential: "" });
+const io = () => ({
+  signal: new AbortController().signal,
+  fetch: globalThis.fetch,
+  credential: "",
+});
 
 test("fake fails a step with the scripted UrimError type", async () => {
   const fake = fakeProvider({ [JEV.id]: [{ fail: "timeout" }] });
-  await assert.rejects(fake.send(encodeRequest(triage, JEV, { report: "r" }), io()),
-    (e: unknown) => e instanceof UrimError && e.type === "timeout" && e.tier === JEV.id);
+  await assert.rejects(
+    fake.send(encodeRequest(triage, JEV, { report: "r" }), io()),
+    (e: unknown) => e instanceof UrimError && e.type === "timeout" && e.tier === JEV.id,
+  );
 });
 test("fake returns a scripted body that decodes", async () => {
   const fake = fakeProvider({ [CLEF.id]: [{ body: triageOk() }] });
@@ -24,12 +30,17 @@ test("fake records the requests it saw", async () => {
 });
 test("unscripted call is a programming error, not a provider error", async () => {
   const fake = fakeProvider({});
-  await assert.rejects(fake.send(encodeRequest(triage, JEV, { report: "r" }), io()),
-    (e: unknown) => !(e instanceof UrimError));
+  await assert.rejects(
+    fake.send(encodeRequest(triage, JEV, { report: "r" }), io()),
+    (e: unknown) => !(e instanceof UrimError),
+  );
 });
 test("aborted signal rejects with cancelled", async () => {
   const fake = fakeProvider({ [JEV.id]: [{ body: {} }] });
-  const ctl = new AbortController(); ctl.abort();
-  await assert.rejects(fake.send(encodeRequest(triage, JEV, { report: "r" }), { ...io(), signal: ctl.signal }),
-    (e: unknown) => e instanceof UrimError && e.type === "cancelled");
+  const ctl = new AbortController();
+  ctl.abort();
+  await assert.rejects(
+    fake.send(encodeRequest(triage, JEV, { report: "r" }), { ...io(), signal: ctl.signal }),
+    (e: unknown) => e instanceof UrimError && e.type === "cancelled",
+  );
 });

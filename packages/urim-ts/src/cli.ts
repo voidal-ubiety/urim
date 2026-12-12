@@ -54,6 +54,7 @@ const parseFlags = (argv: readonly string[]): Map<string, string | undefined> =>
       i++;
     }
   }
+
   return flags;
 };
 
@@ -80,6 +81,7 @@ export const main = async (argv: readonly string[], io: CliIo): Promise<number> 
   const registryPath = flags.get("--registry");
   const outputPath = flags.get("--out");
   const importFrom = flags.get("--import");
+
   if (command !== "providers" || registryPath === undefined || outputPath === undefined) {
     USAGE.forEach(io.err);
     return 1;
@@ -91,6 +93,7 @@ export const main = async (argv: readonly string[], io: CliIo): Promise<number> 
       source: registryPath,
       ...(importFrom === undefined ? {} : { importFrom }),
     });
+
     await io.writeText(outputPath, source);
     io.out(`wrote ${outputPath}${registry.example ? " (EXAMPLE DATA)" : ""}`);
     return 0;

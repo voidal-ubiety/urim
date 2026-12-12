@@ -709,7 +709,13 @@ class ClientV2:
                         adapter, c.compiled, before_send=begin, credential_override=tier.provider in self._credentials
                     ),
                     tier,
-                    WireRequest(tier_id=w.tier_id, camp=w.camp, path=w.path, url=w.url, body=w.body),
+                    WireRequest(
+                        tier_id=w.tier_id,
+                        camp=w.camp,
+                        path=w.path,
+                        url=w.url,
+                        body=w.body,
+                    ),
                     credential,
                     self._http,
                     cancel,

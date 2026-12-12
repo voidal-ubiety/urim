@@ -55,13 +55,26 @@ def test_round_trip_from_json():
 
 
 def test_user_keys_are_never_recased():
-    a = Answer("yes", 0.5, "native", {"name": "is_urgent", "value": 1, "confidence": 0.5})
+    a = Answer(
+        "yes",
+        0.5,
+        "native",
+        {
+            "name": "is_urgent",
+            "value": 1,
+            "confidence": 0.5,
+        },
+    )
     assert boundary.to_json({"is_urgent": a, "someKey": 1}) == {
         "is_urgent": {
             "value": "yes",
             "confidence": 0.5,
             "confidenceSource": "native",
-            "native": {"name": "is_urgent", "value": 1, "confidence": 0.5},
+            "native": {
+                "name": "is_urgent",
+                "value": 1,
+                "confidence": 0.5,
+            },
         },
         "someKey": 1,
     }

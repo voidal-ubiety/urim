@@ -22,11 +22,19 @@ from .shared import (
 from .validation import validate_native_answers
 
 PATH = "/v1/decisions"
-_NATIVE_TYPE = {"noul": "predicate", "choice": "choice", "score": "score"}
+_NATIVE_TYPE = {
+    "noul": "predicate",
+    "choice": "choice",
+    "score": "score",
+}
 
 
 def _encode_question(name: str, q: Question) -> dict[str, Any]:
-    base: dict[str, Any] = {"type": _NATIVE_TYPE[q.type], "name": name, "instructions": q.prompt}
+    base: dict[str, Any] = {
+        "type": _NATIVE_TYPE[q.type],
+        "name": name,
+        "instructions": q.prompt,
+    }
     if q.type == "choice":
         return {**base, "choices": [{"value": v, "description": t} for v, t in q.options.items()]}
     if q.type == "score":

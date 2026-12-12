@@ -18,6 +18,8 @@ if [ -x "$here/../scripts/maintainer-checks.sh" ]; then
 else
   "$here/../scripts/check-internal-paths"
 fi
+step "source and test layout"
+"${pythons[0]}" "$here/../scripts/check-layout.py"
 step "vendor name only in provider source"
 "$here/../scripts/check-provider-names"
 "${pythons[0]}" -m pytest -q -p no:cacheprovider "$here/../scripts/tests"

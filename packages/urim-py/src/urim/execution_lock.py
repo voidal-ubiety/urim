@@ -356,7 +356,9 @@ def create_execution_lock(emitted: EmittedV2) -> ExecutionLock:
     ):
         _bad("cannot lock an unbound or corrupt execution")
     value = _data(
-        lock=2, contract=LockContractV2(emitted.document["contract"], emitted.hash), execution=emitted.document
+        lock=2,
+        contract=LockContractV2(emitted.document["contract"], emitted.hash),
+        execution=emitted.document,
     )
     result = parse_execution_lock(value)
     if not result.ok:

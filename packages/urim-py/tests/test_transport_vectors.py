@@ -19,7 +19,11 @@ from urim.client import create_client  # noqa: E402
 from urim.testing import SendIO  # noqa: E402
 
 V = load(SHARED / "transport.vectors.json")
-RAISES = {"connect": httpx.ConnectError, "dns": httpx.ConnectError, "tls": httpx.ConnectError}
+RAISES = {
+    "connect": httpx.ConnectError,
+    "dns": httpx.ConnectError,
+    "tls": httpx.ConnectError,
+}
 
 
 class _Broken(httpx.AsyncByteStream):
@@ -47,7 +51,15 @@ def client_for(fault, calls):
 
 
 def err_json(e):
-    return {"type": e.type, "message": e.message, "tier": e.tier} if isinstance(e, UrimError) else {"threw": True}
+    return (
+        {
+            "type": e.type,
+            "message": e.message,
+            "tier": e.tier,
+        }
+        if isinstance(e, UrimError)
+        else {"threw": True}
+    )
 
 
 def test_constructible_count():
@@ -85,17 +97,32 @@ def test_transport_case(case):
                 try:
                     r = await adapter.send(encode_request(TRIAGE, JEV, {"report": "x"}), SendIO(cred or "", None, http))
                     headers = {k: v for k, v in r.headers.items() if k != "content-length"}  # added by the stack
-                    got = {"reply": {"status": r.status, "headers": headers, "body": r.body}}
+                    got = {
+                        "reply": {
+                            "status": r.status,
+                            "headers": headers,
+                            "body": r.body,
+                        }
+                    }
                 except Exception as e:  # the vector records "threw" for any non-UrimError
                     got = {"error": err_json(e)}
             assert got == exp["adapter"]
         calls = []
         env = {} if cred is None else {FAKE_ENV: cred}
         async with client_for(fault, calls) as http:
-            c = create_client(adapters=[adapter], env=env, http=http, now=lambda: 1793221200000)
+            c = create_client(
+                adapters=[adapter],
+                env=env,
+                http=http,
+                now=lambda: 1793221200000,
+            )
             r = await c.decide(TRIAGE, {"report": "x"}, deadline_ms=case["deadlineMs"])
         attempts = [a.outcome for a in (r.envelope.attempts if r.ok else r.attempts)]
-        assert {"ok": r.ok, "error": None if r.ok else err_json(r.error), "attempts": attempts} == exp["decide"]
+        assert {
+            "ok": r.ok,
+            "error": None if r.ok else err_json(r.error),
+            "attempts": attempts,
+        } == exp["decide"]
         assert len(calls) == exp["fetchCalls"]
 
     asyncio.run(go())

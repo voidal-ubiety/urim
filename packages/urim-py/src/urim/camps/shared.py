@@ -117,7 +117,11 @@ def to_answers(d: Definition, tier: Tier, raws: Mapping[str, RawAnswer], body: M
             confidence_formula=None
             if conf is None
             else ("systemone_normalized" if raw.confidence_source == "urim_derived" else "vendor_unspecified"),
-            native={"name": raw.name, "value": raw.native_value, "confidence": raw.native_confidence},
+            native={
+                "name": raw.name,
+                "value": raw.native_value,
+                "confidence": raw.native_confidence,
+            },
         )
     model = body.get("model")
     return DecodedOk(answers, usage_of(body), model if isinstance(model, str) else None)

@@ -149,10 +149,20 @@ tiers: tuple[CompactTier, ...] = (
 def define_flow(
     root: FlowBranch[TicketKind, Disposition] | FlowBranch[OriginalDestination, Disposition],
 ) -> None:
-    define_decision_flow(contract=fixture["contract"], input=input_schema, tiers=tiers, start=root)
+    define_decision_flow(
+        contract=fixture["contract"],
+        input=input_schema,
+        tiers=tiers,
+        start=root,
+    )
 
 
-flow = define_decision_flow(contract=fixture["contract"], input=input_schema, tiers=tiers, start=start)
+flow = define_decision_flow(
+    contract=fixture["contract"],
+    input=input_schema,
+    tiers=tiers,
+    start=start,
+)
 ordinary = define_decision(
     contract="support.ticket-kind",
     input=input_schema,
@@ -327,7 +337,11 @@ def transport(
                     **fields,
                     "probabilities": {p["value"]: p["probability"] for p in probabilities},
                 }
-            return {**fields, "name": question_id, "probabilities": probabilities}
+            return {
+                **fields,
+                "name": question_id,
+                "probabilities": probabilities,
+            }
 
         names = tuple(
             name for name in ids if name != "refund_destination" or status != 200 or row.malformed != "missing_answer"
@@ -385,7 +399,14 @@ def client_for(
             selection=RoutingSelection(
                 rules=()
                 if row.target is Provider.OPENAI
-                else (RoutingRule(id="prefer_jev", field="load", at_least=1, tier_id=jev.tier_id),),
+                else (
+                    RoutingRule(
+                        id="prefer_jev",
+                        field="load",
+                        at_least=1,
+                        tier_id=jev.tier_id,
+                    ),
+                ),
                 otherwise=backup.tier_id,
                 on_failure=(),
             ),
@@ -559,7 +580,14 @@ async def evidence_checks() -> None:
             [Provider.OPENAI],
         ),
     ):
-        row = Case(name, 200, (), evidence=True, allow_skip=allow_skip, malformed=malformed)
+        row = Case(
+            name,
+            200,
+            (),
+            evidence=True,
+            allow_skip=allow_skip,
+            malformed=malformed,
+        )
         sends: list[Provider] = []
         definition = required if needs_confidence else flow
         async with httpx.AsyncClient(transport=transport(row, question_ids, sends)) as http:
@@ -775,7 +803,11 @@ async def oracle_replay(file: Path) -> None:
     changes: dict[str, dict[str, Any]] = {
         "unsupported_primary_skip": {"primary_limit": 2, "prefer_jev": True},
         "unsupported_none": {"primary_limit": 2, "sole_jev": True},
-        "unsupported_skip_disabled": {"primary_limit": 2, "prefer_jev": True, "allow_skip": False},
+        "unsupported_skip_disabled": {
+            "primary_limit": 2,
+            "prefer_jev": True,
+            "allow_skip": False,
+        },
         "terminal_401": {"status": 401},
         "outage_full_replay": {"status": 503},
         "outage_incomplete_replacement": {"status": 503, "malformed": "missing_answer"},

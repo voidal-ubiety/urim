@@ -20,18 +20,34 @@ def load(path: pathlib.Path):
 
 
 JEV = tier(
-    provider=FAKE_PROVIDER, model="jev", version="1.14.0", camp="systemone", question_types=["noul", "choice", "score"]
+    provider=FAKE_PROVIDER,
+    model="jev",
+    version="1.14.0",
+    camp="systemone",
+    question_types=["noul", "choice", "score"],
 )
 CLEF = tier(
-    provider="cloudflare", model="clef-flash", version="x.y.z", camp="systemone", question_types=["noul", "choice"]
+    provider="cloudflare",
+    model="clef-flash",
+    version="x.y.z",
+    camp="systemone",
+    question_types=["noul", "choice"],
 )
 OPENAI = tier(
-    provider="openai", model="gpt-6-luna", version="0.0.0", camp="decisions", question_types=["noul", "choice", "score"]
+    provider="openai",
+    model="gpt-6-luna",
+    version="0.0.0",
+    camp="decisions",
+    question_types=["noul", "choice", "score"],
 )
 TIERS = {"JEV": JEV, "OPENAI": OPENAI}
 
 INPUT = json_schema_adapter(
-    {"type": "object", "required": ["report"], "properties": {"report": {"type": "string"}}},
+    {
+        "type": "object",
+        "required": ["report"],
+        "properties": {"report": {"type": "string"}},
+    },
     lambda v: [] if isinstance(v, dict) and isinstance(v.get("report"), str) else [Issue("report", "expected string")],
 )
 
@@ -42,12 +58,22 @@ TRIAGE = define_decision(
     questions={
         "page": noul("Should someone be paged right now?", yes="Active impact", no="No impact"),
         "team": choice(
-            "Which team owns this incident?", {"billing": "b", "platform": "p", "identity": "i", "data": "d"}
+            "Which team owns this incident?",
+            {
+                "billing": "b",
+                "platform": "p",
+                "identity": "i",
+                "data": "d",
+            },
         ),
     },
     failover_on=["timeout", "provider_unavailable", "rate_limited", "budget"],
     thresholds={
-        "page_oncall": threshold(on="page", default=0.8, objective=Objective(min_precision=0.95)),
+        "page_oncall": threshold(
+            on="page",
+            default=0.8,
+            objective=Objective(min_precision=0.95),
+        ),
         "auto_route": threshold(on="team", objective=Objective(escalation_rate=0.15)),
     },
 )
@@ -57,7 +83,14 @@ SEVERITY = define_decision(
     tiers=[OPENAI, JEV],
     input=INPUT,
     questions={
-        "sev": score("How severe?", {"low": "l", "mid": "m", "high": "h"}),
+        "sev": score(
+            "How severe?",
+            {
+                "low": "l",
+                "mid": "m",
+                "high": "h",
+            },
+        ),
         "page": noul("Page?", yes="y", no="n"),
     },
     failover_on=["timeout"],

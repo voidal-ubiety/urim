@@ -6,7 +6,16 @@ import { readFileSync } from "node:fs";
 import { emit } from "../src/emit.ts";
 import { triage, severity } from "./fixtures.ts";
 
-const MAPS = new Set(["questions", "thresholds", "answers", "requestIds", "perTier", "cutoffs", "properties", "labels"]);
+const MAPS = new Set([
+  "questions",
+  "thresholds",
+  "answers",
+  "requestIds",
+  "perTier",
+  "cutoffs",
+  "properties",
+  "labels",
+]);
 const OPAQUE = new Set(["cuts", "native", "raw", "input", "script", "body"]);
 const CAMEL = /^[a-z][a-zA-Z0-9]*$/;
 
@@ -32,10 +41,22 @@ test("emitted contracts use camelCase keys only", () => {
 
 test("golden envelope and shared output vectors use camelCase keys only", () => {
   assert.deepEqual(snakeKeys(read("./golden/envelope.v1.example.json")), []);
-  const client = read("../../shared-fixtures/client.vectors.json") as { expected: unknown; settled: unknown; lock: unknown }[];
-  assert.deepEqual(client.flatMap((v) => snakeKeys([v.expected, v.settled, v.lock])), []);
-  const fit = read("../../shared-fixtures/fit.vectors.json") as { run: { runs: { expected: unknown }[]; estimate: unknown } };
+  const client = read("../../shared-fixtures/client.vectors.json") as {
+    expected: unknown;
+    settled: unknown;
+    lock: unknown;
+  }[];
+  assert.deepEqual(
+    client.flatMap((v) => snakeKeys([v.expected, v.settled, v.lock])),
+    [],
+  );
+  const fit = read("../../shared-fixtures/fit.vectors.json") as {
+    run: { runs: { expected: unknown }[]; estimate: unknown };
+  };
   assert.deepEqual(snakeKeys([fit.run.estimate, ...fit.run.runs.map((r) => r.expected)]), []);
   const lock = read("../../shared-fixtures/lock.vectors.json") as { input: unknown }[];
-  assert.deepEqual(lock.flatMap((v) => snakeKeys(v.input)), []);
+  assert.deepEqual(
+    lock.flatMap((v) => snakeKeys(v.input)),
+    [],
+  );
 });

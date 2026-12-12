@@ -36,7 +36,11 @@ def encode(d: Definition, wire_model: str, state: Any) -> Any:
         "model": wire_model,
         "state": state,
         "questions": {
-            name: {"type": q.type, "instructions": q.prompt, "criteria": _criteria(q)}
+            name: {
+                "type": q.type,
+                "instructions": q.prompt,
+                "criteria": _criteria(q),
+            }
             for name, q in d.questions.items()
         },
     }

@@ -77,7 +77,14 @@ def analyze_actions(
         changes = []
         groups: dict[str, list[str | None]] = {}
         labeled = comparable = matches = 0
-        mistakes: list[dict[str, Any]] = [{**rule, "count": 0, "keys": []} for rule in rules]
+        mistakes: list[dict[str, Any]] = [
+            {
+                **rule,
+                "count": 0,
+                "keys": [],
+            }
+            for rule in rules
+        ]
         for row in rows:
             if row["target"] != target:
                 continue
@@ -115,7 +122,13 @@ def analyze_actions(
                 }
             )
         if target != baseline:
-            comparisons.append({"target": target, "counts": counts, "changes": changes})
+            comparisons.append(
+                {
+                    "target": target,
+                    "counts": counts,
+                    "changes": changes,
+                }
+            )
         repeats = []
         for case_id, group in groups.items():
             actions = Counter(action for action in group if action is not None)

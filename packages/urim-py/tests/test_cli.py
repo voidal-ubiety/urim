@@ -52,7 +52,12 @@ def test_providers_to_a_py_file_writes_a_python_module():
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
 def test_console_help_prints_usage_and_exits_0(flag):
-    r = subprocess.run([sys.executable, "-m", "urim", flag], capture_output=True, text=True, check=False)
+    r = subprocess.run(
+        [sys.executable, "-m", "urim", flag],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("usage:\n  urim providers ")
     assert r.stderr == ""

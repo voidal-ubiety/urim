@@ -22,7 +22,13 @@ def test_readme_quickstart_runs_offline() -> None:
 
     pytest.importorskip("httpx")
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(ROOT / "src")}
-    result = subprocess.run([sys.executable, str(REPO / example)], capture_output=True, text=True, env=env, check=True)
+    result = subprocess.run(
+        [sys.executable, str(REPO / example)],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
     assert result.stdout.strip() == "billing 1; auth 401 1"
 
 

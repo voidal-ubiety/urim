@@ -25,7 +25,11 @@ from .vocabulary import ClientMode
 
 _Disposition = TypeVar("_Disposition", bound=str)
 
-_QUESTION_TYPES: dict[str, QuestionType] = {"binary": "noul", "choice": "choice", "ordinal": "score"}
+_QUESTION_TYPES: dict[str, QuestionType] = {
+    "binary": "noul",
+    "choice": "choice",
+    "ordinal": "score",
+}
 
 
 @dataclass(frozen=True)

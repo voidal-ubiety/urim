@@ -133,7 +133,13 @@ class Descriptor:
     confidence_unavailable_sentinel: bool = False
 
 
-_GENERIC_STATUS: dict[int, ErrorType] = {401: "auth", 403: "auth", 408: "timeout", 429: "rate_limited", 504: "timeout"}
+_GENERIC_STATUS: dict[int, ErrorType] = {
+    401: "auth",
+    403: "auth",
+    408: "timeout",
+    429: "rate_limited",
+    504: "timeout",
+}
 GENERIC_ERRORS = ErrorMap(by_status=_GENERIC_STATUS)
 
 
@@ -265,7 +271,11 @@ DESCRIPTORS: Mapping[str, Descriptor] = {
         "https://api.fastino.ai/v1/systemone",
         (AuthSpec("x-api-key", None, "FASTINO_API_KEY"), _bearer("FASTINO_API_KEY")),
         ErrorMap(
-            {**_GENERIC_STATUS, 402: "quota_exceeded", 425: "provider_unavailable"},
+            {
+                **_GENERIC_STATUS,
+                402: "quota_exceeded",
+                425: "provider_unavailable",
+            },
             (),
             ("retry-after", "x-should-retry"),
         ),  # F1

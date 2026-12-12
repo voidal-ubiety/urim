@@ -5,7 +5,8 @@ import { encodeRequest } from "./camps/index.ts";
 import type { Budget, Definition, Plan, PlanStep, PriceTable, Tier, WireRequest } from "./types.ts";
 
 export type PlanOptions = {
-  readonly budget?: Budget; readonly prices?: PriceTable;
+  readonly budget?: Budget;
+  readonly prices?: PriceTable;
   /** The prepared input. Needed only for the pre-call token estimate; without it token-priced rows are unknown. */
   readonly input?: unknown;
 };
@@ -28,18 +29,38 @@ const estimateCost = (def: Definition, tier: Tier, opts: PlanOptions): Estimate 
   if (entry.perCall !== undefined) return { estimatedCost: entry.perCall, costSource: "per_call" };
   if (entry.perMInputTokens == null || opts.input === undefined) return UNKNOWN;
   const tokens = estimateInputTokens(encodeRequest(def, tier, opts.input));
-  return { estimatedCost: (tokens * entry.perMInputTokens) / 1_000_000, costSource: "estimated_pre_call", estimatedInputTokens: tokens };
+  return {
+    estimatedCost: (tokens * entry.perMInputTokens) / 1_000_000,
+    costSource: "estimated_pre_call",
+    estimatedInputTokens: tokens,
+  };
 };
 
 const planStep = (def: Definition, tier: Tier, opts: PlanOptions, budgetApplies: boolean): PlanStep => {
   const est = estimateCost(def, tier, opts);
-  const over = budgetApplies && est.estimatedCost !== null && est.estimatedCost > (opts.budget?.maxCost ?? Infinity);
-  return over ? { tier, action: "skip", reason: "budget", ...est, estimatedCost: est.estimatedCost as number } : { tier, action: "call", ...est };
+  const over =
+    budgetApplies && est.estimatedCost !== null && est.estimatedCost > (opts.budget?.maxCost ?? Infinity);
+  return over
+    ? {
+        tier,
+        action: "skip",
+        reason: "budget",
+        ...est,
+        estimatedCost: est.estimatedCost as number,
+      }
+    : {
+        tier,
+        action: "call",
+        ...est,
+      };
 };
 
 export const planAttempts = (def: Definition, opts: PlanOptions = {}): Plan => {
   const budgetApplies = opts.budget !== undefined && def.failover.on.includes("budget");
-  return deepFreeze({ contract: def.contract, steps: def.tiers.map((t) => planStep(def, t, opts, budgetApplies)) });
+  return deepFreeze({
+    contract: def.contract,
+    steps: def.tiers.map((t) => planStep(def, t, opts, budgetApplies)),
+  });
 };
 
 /** Public name: what would `decide` try, in which order, and what would it skip. Pure, no I/O. */

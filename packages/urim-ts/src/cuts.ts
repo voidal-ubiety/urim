@@ -8,7 +8,10 @@ const cutValue = (name: string, t: Threshold, tier: Tier, ctx: CutContext): Pick
   const locked = ctx.lock?.cuts[name]?.[tier.id];
   if (locked !== undefined) return { value: locked, source: "lock" };
   if (t.default !== null) return { value: t.default, source: "default" };
-  if (ctx.mode === "prod") throw new UrimError("lock_violation", `threshold "${name}" has no cutoff for ${tier.id}`, { tier: tier.id });
+  if (ctx.mode === "prod")
+    throw new UrimError("lock_violation", `threshold "${name}" has no cutoff for ${tier.id}`, {
+      tier: tier.id,
+    });
   return { value: null, source: "none" };
 };
 
@@ -19,9 +22,24 @@ const passes = (value: number | null, confidence: number | null): boolean => {
   return confidence >= value;
 };
 
-export const resolveCuts = (def: Definition, tier: Tier, answers: Answers, ctx: CutContext): Record<string, Cut> =>
-  Object.fromEntries(Object.entries(def.thresholds).map(([name, t]) => {
-    const { value, source } = cutValue(name, t, tier, ctx);
-    const confidence = answers[t.on]?.confidence ?? null;
-    return [name, { value, source, passes: passes(value, confidence), confidence }];
-  }));
+export const resolveCuts = (
+  def: Definition,
+  tier: Tier,
+  answers: Answers,
+  ctx: CutContext,
+): Record<string, Cut> =>
+  Object.fromEntries(
+    Object.entries(def.thresholds).map(([name, t]) => {
+      const { value, source } = cutValue(name, t, tier, ctx);
+      const confidence = answers[t.on]?.confidence ?? null;
+      return [
+        name,
+        {
+          value,
+          source,
+          passes: passes(value, confidence),
+          confidence,
+        },
+      ];
+    }),
+  );

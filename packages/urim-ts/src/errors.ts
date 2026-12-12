@@ -42,8 +42,12 @@ export function isFailureReason(code: ErrorCode): code is FailureReason {
 export type Issue = { readonly path: string; readonly message: string };
 
 type Details = {
-  readonly cause?: unknown; readonly tier?: string; readonly status?: number;
-  readonly requestId?: string; readonly retryAfterMs?: number; readonly issues?: readonly Issue[];
+  readonly cause?: unknown;
+  readonly tier?: string;
+  readonly status?: number;
+  readonly requestId?: string;
+  readonly retryAfterMs?: number;
+  readonly issues?: readonly Issue[];
 };
 
 export class UrimError extends Error {

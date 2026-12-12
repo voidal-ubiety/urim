@@ -54,7 +54,13 @@ def setup():
         contract="quality@1.0.0",
         tiers=[JEV, OPENAI],
         input=urim.json_schema_adapter({"type": "object"}, lambda v: []),
-        questions=[BinaryQuestion(id="flag", instructions="Flag?", criteria=None)],
+        questions=[
+            BinaryQuestion(
+                id="flag",
+                instructions="Flag?",
+                criteria=None,
+            )
+        ],
     )
     p = urim.RoutingPolicy(
         tuple(
@@ -172,7 +178,12 @@ def test_missing_metric():
 async def test_mixed_refusal(mode):
     d, p, a = setup()
     d = replace(d, tiers=(OPENAI, JEV), questions=(*d.questions, replace(d.questions[0], id="sibling")))
-    p = replace(p, acceptance=mode, on=(), targets=tuple(replace(t, quality=()) for t in p.targets))
+    p = replace(
+        p,
+        acceptance=mode,
+        on=(),
+        targets=tuple(replace(t, quality=()) for t in p.targets),
+    )
 
     async def send(c, io):
         a.calls.append(c)
@@ -183,7 +194,11 @@ async def test_mixed_refusal(mode):
                 "model": c.request.model,
                 "usage": {"input_tokens": 1, "output_tokens": 0},
                 "answers": [
-                    {"name": "flag", "type": "predicate", "probability": 0.9},
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": 0.9,
+                    },
                     {"name": "sibling", "type": "refusal"},
                 ],
             },
@@ -371,7 +386,11 @@ async def test_real_adapter_compiled_headers_and_fault_fallback():
         cap = replace(profile(tier), api_version="synthetic-v2", feature_headers={"x-feature-mode": "synthetic"})
         targets.append(
             urim.RoutingTarget(
-                tier.id, cap, endpoint=cap.endpoint, api_version=cap.api_version, feature_headers=cap.feature_headers
+                tier.id,
+                cap,
+                endpoint=cap.endpoint,
+                api_version=cap.api_version,
+                feature_headers=cap.feature_headers,
             )
         )
     p = urim.RoutingPolicy(tuple(targets), on=("provider_unavailable",))
@@ -388,16 +407,32 @@ async def test_real_adapter_compiled_headers_and_fault_fallback():
             assert body["questions"]["flag"] == {"type": "noul", "instructions": "Flag?"}
             raise httpx.ConnectError("synthetic socket")
         assert body["input"] == [
-            {"type": "message", "role": "user", "content": [{"type": "input_json", "data": {"text": "prepared"}}]}
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_json", "data": {"text": "prepared"}}],
+            }
         ]
-        assert body["questions"] == [{"name": "flag", "type": "predicate", "instructions": "Flag?"}]
+        assert body["questions"] == [
+            {
+                "name": "flag",
+                "type": "predicate",
+                "instructions": "Flag?",
+            }
+        ]
         return httpx.Response(
             200,
             headers={"x-request-id": "synthetic-rid"},
             json={
                 "model": "returned-model",
                 "usage": {"input_tokens": 2, "output_tokens": 0},
-                "answers": [{"name": "flag", "type": "predicate", "probability": 0.95}],
+                "answers": [
+                    {
+                        "name": "flag",
+                        "type": "predicate",
+                        "probability": 0.95,
+                    }
+                ],
             },
         )
 
@@ -430,7 +465,9 @@ async def test_redirect_disabled_on_shared_http():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
         r = await urim.create_client_v2(
-            adapters=[openai_decisions()], env={"OPENAI_API_KEY": "synthetic-key"}, http=http
+            adapters=[openai_decisions()],
+            env={"OPENAI_API_KEY": "synthetic-key"},
+            http=http,
         ).decide(d, {}, p)
     assert not r.ok and len(calls) == 1
 
@@ -441,7 +478,11 @@ async def test_choice_native_confidence():
     d = replace(
         d,
         questions=(
-            ChoiceQuestion(id="c", instructions="Choose", options=(QuestionOption("a", "A"), QuestionOption("b", "B"))),
+            ChoiceQuestion(
+                id="c",
+                instructions="Choose",
+                options=(QuestionOption("a", "A"), QuestionOption("b", "B")),
+            ),
         ),
     )
     p = replace(
@@ -504,7 +545,12 @@ async def test_hooks_and_flush():
 async def test_urim_client_settles_once_after_each_result(scenario, expected_error, sends):
     d, policy, adapter = setup()
     tiers = [{"provider": JEV.provider, "model": "unmatched-model"}] if scenario == "unmatched compact tier" else [JEV]
-    definition = urim.define_decision(contract=d.contract, input=d.input, questions=d.questions, tiers=tiers)
+    definition = urim.define_decision(
+        contract=d.contract,
+        input=d.input,
+        questions=d.questions,
+        tiers=tiers,
+    )
     target = replace(policy.targets[0], quality=())
     records = []
     errors = []
@@ -541,7 +587,12 @@ async def test_urim_client_settles_once_after_each_result(scenario, expected_err
 async def _credential_client(stack, entry, expected, *, fallback=False, **options):
     d, policy, _ = setup()
     tiers = d.tiers if fallback else d.tiers[:1]
-    definition = urim.define_decision_v2(contract=d.contract, input=d.input, tiers=tiers, questions=d.questions)
+    definition = urim.define_decision_v2(
+        contract=d.contract,
+        input=d.input,
+        tiers=tiers,
+        questions=d.questions,
+    )
     routing = urim.RoutingPolicy(
         tuple(replace(t, quality=()) for t in policy.targets[: len(tiers)]),
         on=(urim.FailureReason.PROVIDER_UNAVAILABLE,),
@@ -561,10 +612,21 @@ async def _credential_client(stack, entry, expected, *, fallback=False, **option
         answers = (
             {"flag": {"type": "noul", "noul": 0.9}}
             if system_one
-            else [{"name": "flag", "type": "predicate", "probability": 0.9}]
+            else [
+                {
+                    "name": "flag",
+                    "type": "predicate",
+                    "probability": 0.9,
+                }
+            ]
         )
         return httpx.Response(
-            200, json={"model": model, "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 0}}
+            200,
+            json={
+                "model": model,
+                "answers": answers,
+                "usage": {"input_tokens": 1, "output_tokens": 0},
+            },
         )
 
     http = await stack.enter_async_context(httpx.AsyncClient(transport=httpx.MockTransport(send)))
@@ -683,7 +745,12 @@ async def test_context_routing_defaults_for_imported_and_inline_targets():
     target = replace(policy.targets[0], quality=())
     definition = replace(definition, tiers=definition.tiers[:1])
     declarative = urim.RoutingPolicy(
-        targets=(target,), selection=urim.RoutingSelection(rules=(), otherwise=target.tier_id, on_failure=())
+        targets=(target,),
+        selection=urim.RoutingSelection(
+            rules=(),
+            otherwise=target.tier_id,
+            on_failure=(),
+        ),
     )
     inline = to_json(declarative)
     del inline["targets"][0]["featureHeaders"]
@@ -691,7 +758,11 @@ async def test_context_routing_defaults_for_imported_and_inline_targets():
     assert imported.targets[0].feature_headers == {}
     hashes = set()
     for routing in (declarative, imported, inline):
-        client = urim.UrimClient(routing=routing, adapters=[adapter], hook_ids=urim.HookIds(input="default-input"))
+        client = urim.UrimClient(
+            routing=routing,
+            adapters=[adapter],
+            hook_ids=urim.HookIds(input="default-input"),
+        )
         hashes.add(client.emit(definition).hash)
         assert (await client.decide(definition, {})).ok
     assert len(hashes) == 1 and len(adapter.calls) == 3
@@ -701,7 +772,11 @@ async def test_context_routing_defaults_for_imported_and_inline_targets():
 async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monkeypatch):
     cases = json.loads((Path(__file__).parents[2] / "conformance/routing-cases.json").read_text())
     economy = urim.tier(
-        provider="synthetic-economy", model="fixture", version="1", camp="systemone", question_types=["choice"]
+        provider="synthetic-economy",
+        model="fixture",
+        version="1",
+        camp="systemone",
+        question_types=["choice"],
     )
     monkeypatch.setitem(urim.DESCRIPTORS, economy.provider, replace(FAKE_SYSTEMONE, provider=economy.provider))
     definition = urim.define_decision(
@@ -723,7 +798,11 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
 
     field = "site.callsPerMinute"
     ticket = {"text": "I was charged twice."}
-    tier_ids = {"jev": JEV.id, "openai": OPENAI.id, "economy": economy.id}
+    tier_ids = {
+        "jev": JEV.id,
+        "openai": OPENAI.id,
+        "economy": economy.id,
+    }
     for case in cases:
         ineligible = case.get("ineligible", ())
         second_reply = case.get("secondReply", 200)
@@ -736,8 +815,18 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
 
         jev, alternate, openai = (target(JEV, "jev"), target(economy, "economy"), target(OPENAI, "openai"))
         skip = "ineligible" in case
-        earlier = urim.RoutingRule(id="highVolume", field=field, at_least=500, tier_id=economy.id)
-        later = urim.RoutingRule(id="overlapping", field=field, at_least=600, tier_id=JEV.id)
+        earlier = urim.RoutingRule(
+            id="highVolume",
+            field=field,
+            at_least=500,
+            tier_id=economy.id,
+        )
+        later = urim.RoutingRule(
+            id="overlapping",
+            field=field,
+            at_least=600,
+            tier_id=JEV.id,
+        )
         declarative = urim.RoutingPolicy(
             targets=(jev, openai, alternate),
             skip_unsupported=skip,
@@ -809,8 +898,16 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
                         else ("economy" if request.model == "fixture" else "jev")
                     )
                     status = first_reply if len(sends) == 1 else second_reply
-                    probabilities = {"billing": 0.8, "technical": 0.15, "fraud": 0.05}
-                    base = {"type": "choice", "choice": "billing", "confidence": 0.65}
+                    probabilities = {
+                        "billing": 0.8,
+                        "technical": 0.15,
+                        "fraud": 0.05,
+                    }
+                    base = {
+                        "type": "choice",
+                        "choice": "billing",
+                        "confidence": 0.65,
+                    }
                     answers = (
                         {"team": {**base, "probabilities": probabilities}}
                         if request.family == "systemone"
@@ -827,7 +924,11 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
                     return WireReply(
                         status,
                         {},
-                        {"model": request.model, "answers": answers, "usage": {"input_tokens": 8, "output_tokens": 0}},
+                        {
+                            "model": request.model,
+                            "answers": answers,
+                            "usage": {"input_tokens": 8, "output_tokens": 0},
+                        },
                         0,
                     )
 
@@ -840,7 +941,11 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
             emitted = urim.UrimClient(**deps).emit(definition)
             lock = urim.create_execution_lock(emitted)
             ids.add(lock.contract.hash)
-            client = urim.UrimClient(**deps, mode="prod", registrations=[urim.UrimRegistration(definition, lock)])
+            client = urim.UrimClient(
+                **deps,
+                mode="prod",
+                registrations=[urim.UrimRegistration(definition, lock)],
+            )
             context = None if case["rate"] is None else {"site": {"callsPerMinute": case["rate"]}}
             cancel = asyncio.Event()
             if case.get("cancelled"):

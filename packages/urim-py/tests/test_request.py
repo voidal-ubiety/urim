@@ -124,7 +124,10 @@ def test_capability_rejection(patch):
 def test_conditional_scopes():
     t, d, p = setup(seed())
     conditional = replace(
-        p, revision="conditional", api_version="test-v2", feature_headers={"X-Feature-Mode": "enabled"}
+        p,
+        revision="conditional",
+        api_version="test-v2",
+        feature_headers={"X-Feature-Mode": "enabled"},
     )
     good = dict(
         capability=conditional,
@@ -229,7 +232,15 @@ def test_snapshots():
     request = seed()
     criteria = BinaryCriteria(yes="before", no="n")
     request = replace(
-        request, family="systemone", questions=(BinaryQuestion(id="flag", instructions="flag", criteria=criteria),)
+        request,
+        family="systemone",
+        questions=(
+            BinaryQuestion(
+                id="flag",
+                instructions="flag",
+                criteria=criteria,
+            ),
+        ),
     )
     t, d, p = setup(request)
     state = {"text": "before"}
@@ -274,7 +285,12 @@ def test_opaque_ids_tiers_and_definitions():
     assert not compile_request_v2(bad, t.id, {}, capability=p, endpoint=p.endpoint).ok
     for questions in [(request.questions[0], request.questions[0]), (replace(request.questions[0], id=False),)]:
         with pytest.raises(Exception) as error:
-            define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=questions)
+            define_decision_v2(
+                contract=d.contract,
+                tiers=d.tiers,
+                input=d.input,
+                questions=questions,
+            )
         assert error.value.type == "invalid_definition"
 
 
@@ -292,11 +308,24 @@ def test_lower_and_common_bounds():
         qs = tuple(replace(base, id=str(i)) for i in range(n))
         if valid:
             assert (
-                len(define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs).questions) == n
+                len(
+                    define_decision_v2(
+                        contract=d.contract,
+                        tiers=d.tiers,
+                        input=d.input,
+                        questions=qs,
+                    ).questions
+                )
+                == n
             )
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=qs)
+                define_decision_v2(
+                    contract=d.contract,
+                    tiers=d.tiers,
+                    input=d.input,
+                    questions=qs,
+                )
             assert error.value.type == "invalid_definition"
     for kind, n, valid in [
         ("choice", 255, True),
@@ -307,15 +336,33 @@ def test_lower_and_common_bounds():
     ]:
         options = tuple(QuestionOption(str(i), "d") for i in range(n))
         q = (
-            ChoiceQuestion(id="q", instructions="q", options=options)
+            ChoiceQuestion(
+                id="q",
+                instructions="q",
+                options=options,
+            )
             if kind == "choice"
-            else OrdinalQuestion(id="q", instructions="q", levels=options)
+            else OrdinalQuestion(
+                id="q",
+                instructions="q",
+                levels=options,
+            )
         )
         if valid:
-            assert define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q]).questions
+            assert define_decision_v2(
+                contract=d.contract,
+                tiers=d.tiers,
+                input=d.input,
+                questions=[q],
+            ).questions
         else:
             with pytest.raises(Exception) as error:
-                define_decision_v2(contract=d.contract, tiers=d.tiers, input=d.input, questions=[q])
+                define_decision_v2(
+                    contract=d.contract,
+                    tiers=d.tiers,
+                    input=d.input,
+                    questions=[q],
+                )
             assert error.value.type == "invalid_definition"
 
 
@@ -333,7 +380,11 @@ def test_explicit_png_is_native_content():
     t, d, p = setup(replace(request, model=OPENAI.model))
     visual = replace(d, image_field="photo")
     photo = "data:image/png;base64,iVBORw0KGgo="
-    state = {"text": "Inspect", "count": 3, "photo": photo}
+    state = {
+        "text": "Inspect",
+        "count": 3,
+        "photo": photo,
+    }
     result = compile_request_v2(visual, t.id, state, capability=p, endpoint=p.endpoint)
     assert result.ok
     assert to_json(result.compiled.wire)["body"]["input"][0]["content"] == [
@@ -366,7 +417,9 @@ def test_stock_client_sends_native_image_for_decision_and_flow(photo):
     t, d, profile = setup(replace(request, model=OPENAI.model))
     routing = RoutingPolicy(targets=(RoutingTarget(t.id, profile, endpoint=profile.endpoint),))
     question = ChoiceQuestion(
-        id="color", instructions="Which color?", options=(QuestionOption("red", "Red"), QuestionOption("blue", "Blue"))
+        id="color",
+        instructions="Which color?",
+        options=(QuestionOption("red", "Red"), QuestionOption("blue", "Blue")),
     )
     spec = dict(contract="demo.color", tiers=[t], input=d.input, image_field="photo")
     ordinary = define_decision(**spec, questions=[question])
@@ -383,12 +436,21 @@ def test_stock_client_sends_native_image_for_decision_and_flow(photo):
             "probabilities": [{"value": "red", "probability": 1}, {"value": "blue", "probability": 0}],
         }
         return httpx.Response(
-            200, json={"model": t.model, "usage": {"input_tokens": 3, "output_tokens": 1}, "answers": [answer]}
+            200,
+            json={
+                "model": t.model,
+                "usage": {"input_tokens": 3, "output_tokens": 1},
+                "answers": [answer],
+            },
         )
 
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-            client = UrimClient(routing=routing, credentials={"openai": "fixture"}, http=http)
+            client = UrimClient(
+                routing=routing,
+                credentials={"openai": "fixture"},
+                http=http,
+            )
             assert (await client.decide(ordinary, {"photo": photo})).ok
             assert (await client.decide(flow, {"photo": photo})).disposition == "hold"
             assert (await client.decide(ordinary, {})).error.type == "invalid_input"

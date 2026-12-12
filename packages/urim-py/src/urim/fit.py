@@ -153,7 +153,12 @@ async def _tier_report(
     unmet: list[str],
     cuts: dict[str, dict[str, float]],
 ) -> TierReport:
-    single = dataclasses.replace(d, tiers=(tier,), failover_on=(), interpret=None)
+    single = dataclasses.replace(
+        d,
+        tiers=(tier,),
+        failover_on=(),
+        interpret=None,
+    )
     runs: list[list[_Row]] = []
     for _ in range(repeat):
         row = []
@@ -235,7 +240,11 @@ async def run_fit(
         return NeedsConfirmation(estimate)
     pins = tuple(LockTier(t.id, descriptor_hash_for(t)) for t in d.tiers)
     clock = now or _now_ms
-    client = create_client(adapters=adapters, prices=prices, now=clock)
+    client = create_client(
+        adapters=adapters,
+        prices=prices,
+        now=clock,
+    )
     tiers: dict[str, TierReport] = {}
     cuts: dict[str, dict[str, float]] = {}
     unmet: list[str] = []
@@ -249,7 +258,13 @@ async def run_fit(
         ContractRef(d.contract, emit(d).hash),
         MappingProxyType({k: MappingProxyType(v) for k, v in cuts.items()}),
         tiers=pins,
-        eval=EvalProvenance(set_hash=set_hash, n=len(cases), repeat=repeat, at=_iso(clock()), objectives_met=True),
+        eval=EvalProvenance(
+            set_hash=set_hash,
+            n=len(cases),
+            repeat=repeat,
+            at=_iso(clock()),
+            objectives_met=True,
+        ),
     )
     if any(pin.descriptor_hash != descriptor_hash_for(tier) for pin, tier in zip(pins, d.tiers, strict=True)):
         raise UrimError("lock_violation", "descriptor changed during fit")

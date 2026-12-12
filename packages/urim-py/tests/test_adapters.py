@@ -57,7 +57,11 @@ def mock(status, body, headers=None, raw=None):
 def decide(adapters, http, env, d=TRIAGE):
     async def go():
         async with http:
-            return await create_client(adapters=adapters, http=http, env=env).decide(d, INPUT)
+            return await create_client(
+                adapters=adapters,
+                http=http,
+                env=env,
+            ).decide(d, INPUT)
 
     return asyncio.run(go())
 
@@ -137,7 +141,11 @@ def test_non_json_body_is_nonconformant_and_headers_are_lowercased():
         async with http2:
             return await fake_adapter().send(
                 WireRequest(JEV.id, "systemone", "/v1/systemone", FAKE_SYSTEMONE.url, {}),
-                SendIO(credential=FAKE_KEY, cancel=asyncio.Event(), http=http2),
+                SendIO(
+                    credential=FAKE_KEY,
+                    cancel=asyncio.Event(),
+                    http=http2,
+                ),
             )
 
     reply = asyncio.run(direct())

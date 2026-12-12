@@ -15,7 +15,11 @@ from urim.types import WireReply, WireRequest  # noqa: E402
 
 KEY = "synthetic-not-a-real-key"
 SECOND = tier(
-    provider=JEV.provider, model=JEV.model, version="1.13.0", camp=JEV.camp, question_types=JEV.question_types
+    provider=JEV.provider,
+    model=JEV.model,
+    version="1.13.0",
+    camp=JEV.camp,
+    question_types=JEV.question_types,
 )
 DECISION = replace(TRIAGE, tiers=(JEV, SECOND), failover_on=("provider_unavailable", "timeout"))
 OK = {
@@ -26,7 +30,12 @@ OK = {
             "type": "choice",
             "choice": "data",
             "confidence": 0.9,
-            "probabilities": {"billing": 0.03, "platform": 0.03, "identity": 0.04, "data": 0.9},
+            "probabilities": {
+                "billing": 0.03,
+                "platform": 0.03,
+                "identity": 0.04,
+                "data": 0.9,
+            },
         },
     },
     "usage": {"input_tokens": 10, "output_tokens": 0},
@@ -47,9 +56,11 @@ def test_structured_transport_fallback(exception, expected):
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}).decide(
-                DECISION, {"report": "x"}
-            )
+            return await create_client(
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+            ).decide(DECISION, {"report": "x"})
 
     r = asyncio.run(go())
     assert r.ok and len(calls) == 2
@@ -92,9 +103,11 @@ def test_known_classes_preserve_cause_and_unknown_response_metadata(exception, e
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}).decide(
-                replace(DECISION, failover_on=()), {"report": "x"}
-            )
+            return await create_client(
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+            ).decide(replace(DECISION, failover_on=()), {"report": "x"})
 
     r = asyncio.run(go())
     assert not r.ok and r.error.type == expected and r.error.__cause__ is cause
@@ -124,9 +137,11 @@ def test_programming_and_unclassified_errors_remain_internal(exception):
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}).decide(
-                DECISION, {"report": "x"}
-            )
+            return await create_client(
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+            ).decide(DECISION, {"report": "x"})
 
     r = asyncio.run(go())
     assert not r.ok and r.error.type == "internal" and r.error.__cause__ is cause and len(calls) == 1
@@ -186,9 +201,11 @@ def test_observed_body_error_trace_and_shared_post_only_ownership():
 
     shared = PostOnly()
     r = asyncio.run(
-        create_client(adapters=[http_adapter(OBSERVED)], http=shared, env={FAKE_ENV: KEY}).decide(
-            DECISION, {"report": "x"}
-        )
+        create_client(
+            adapters=[http_adapter(OBSERVED)],
+            http=shared,
+            env={FAKE_ENV: KEY},
+        ).decide(DECISION, {"report": "x"})
     )
     assert r.ok and r.envelope.request_ids[JEV.id] == "req_body"
     assert r.envelope.attempts[0].outcome == "provider_unavailable" and shared.calls == 2 and shared.closes == 0
@@ -207,9 +224,11 @@ def test_empty_html_http_status_and_ids(status, expected, body):
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[openai_decisions()], http=http, env={"OPENAI_API_KEY": KEY}).decide(
-                replace(TRIAGE, tiers=(OPENAI,), failover_on=()), {"report": "x"}
-            )
+            return await create_client(
+                adapters=[openai_decisions()],
+                http=http,
+                env={"OPENAI_API_KEY": KEY},
+            ).decide(replace(TRIAGE, tiers=(OPENAI,), failover_on=()), {"report": "x"})
 
     r = asyncio.run(go())
     assert not r.ok and (r.error.type, r.error.status, r.error.request_id, r.error.retry_after_ms) == (
@@ -243,9 +262,11 @@ def test_pre_cancel_and_network_failure_cancellation_stop_dispatch():
             raise httpx.ConnectError("synthetic connection failure", request=request)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}).decide(
-                DECISION, {"report": "x"}, cancel=event
-            )
+            return await create_client(
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+            ).decide(DECISION, {"report": "x"}, cancel=event)
 
     r = asyncio.run(go())
     assert not r.ok and r.error.type == "cancelled" and len(calls) == 1
@@ -270,7 +291,12 @@ def test_native_task_cancellation_is_not_an_outage():
 
 
 def test_total_deadline_remains_spent_after_transport_fallback():
-    third = replace(JEV, id=f"{JEV.provider}/unused-fixture@1", model="unused-fixture", version="1")
+    third = replace(
+        JEV,
+        id=f"{JEV.provider}/unused-fixture@1",
+        model="unused-fixture",
+        version="1",
+    )
     d = replace(DECISION, tiers=(JEV, SECOND, third))
     calls = []
 
@@ -283,7 +309,10 @@ def test_total_deadline_remains_spent_after_transport_fallback():
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             return await create_client(
-                adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}, now=lambda: 0
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+                now=lambda: 0,
             ).decide(d, {"report": "x"}, deadline_ms=5)
 
     r = asyncio.run(go())
@@ -301,7 +330,10 @@ def test_default_messages_and_settled_records_do_not_copy_transport_text():
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             return await create_client(
-                adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}, on_settled=settled.append
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+                on_settled=settled.append,
             ).decide(replace(DECISION, failover_on=()), {"report": "x"})
 
     r = asyncio.run(go())
@@ -319,9 +351,11 @@ def test_exhausted_fallback_keeps_terminal_cause():
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=http, env={FAKE_ENV: KEY}).decide(
-                DECISION, {"report": "x"}
-            )
+            return await create_client(
+                adapters=[http_adapter(FAKE_SYSTEMONE)],
+                http=http,
+                env={FAKE_ENV: KEY},
+            ).decide(DECISION, {"report": "x"})
 
     r = asyncio.run(go())
     assert not r.ok and r.error.type == "all_tiers_failed" and len(calls) == 2
@@ -363,8 +397,10 @@ def test_structured_tls_cause_is_not_provider_availability():
             raise cause
 
     r = asyncio.run(
-        create_client(adapters=[http_adapter(FAKE_SYSTEMONE)], http=PostOnly(), env={FAKE_ENV: KEY}).decide(
-            DECISION, {"report": "x"}
-        )
+        create_client(
+            adapters=[http_adapter(FAKE_SYSTEMONE)],
+            http=PostOnly(),
+            env={FAKE_ENV: KEY},
+        ).decide(DECISION, {"report": "x"})
     )
     assert not r.ok and r.error.type == "internal" and r.error.__cause__ is cause

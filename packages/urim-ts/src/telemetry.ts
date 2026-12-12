@@ -1,4 +1,10 @@
-import { telemetryErrorCode, type DecisionEvent, type DecisionTelemetry, type EventFields, type ObserveDecision } from "./decision-observer.ts";
+import {
+  telemetryErrorCode,
+  type DecisionEvent,
+  type DecisionTelemetry,
+  type EventFields,
+  type ObserveDecision,
+} from "./decision-observer.ts";
 
 interface TelemetrySpan {
   setAttribute(name: string, value: string | boolean): unknown;
@@ -23,7 +29,9 @@ function safely(operation: () => unknown): void {
 
 /** Trace each ordinary decision with application-owned OpenTelemetry operations. */
 export function openTelemetry<Span extends TelemetrySpan>({
-  startSpan, withSpan, markError,
+  startSpan,
+  withSpan,
+  markError,
 }: TelemetryOperations<Span>): DecisionTelemetry {
   return {
     async run(decide) {
@@ -34,9 +42,17 @@ export function openTelemetry<Span extends TelemetrySpan>({
         return decide();
       }
 
-      const events: { name: DecisionEvent; fields: EventFields; time: number }[] = [];
+      const events: {
+        name: DecisionEvent;
+        fields: EventFields;
+        time: number;
+      }[] = [];
       const observe: ObserveDecision = (name, fields) => {
-        events.push({ name, fields, time: Date.now() });
+        events.push({
+          name,
+          fields,
+          time: Date.now(),
+        });
       };
 
       const finish = (outcome: "success" | "failure" | "cancelled", errorType?: string): void => {
@@ -51,14 +67,16 @@ export function openTelemetry<Span extends TelemetrySpan>({
       // Retain the original promise so a tracing failure never dispatches twice.
       let decision: ReturnType<typeof decide> | undefined;
       try {
-        safely(() => withSpan(span, () => {
-          decision ??= decide(observe);
-        }));
+        safely(() =>
+          withSpan(span, () => {
+            decision ??= decide(observe);
+          }),
+        );
 
         const result = await (decision ??= decide());
         if (result.ok) {
           finish("success");
-          if (events.some(event => event.name === "urim.fallback")) {
+          if (events.some((event) => event.name === "urim.fallback")) {
             safely(() => span.setAttribute("urim.decision.recovered", true));
           }
         } else if (result.error.type === "cancelled") {

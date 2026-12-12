@@ -23,7 +23,11 @@ ConfidenceSource = Literal["native", "urim_derived"]
 ConfidenceFormula = Literal["systemone_normalized", "vendor_unspecified"]
 #: The formula behind `confidence`, per question type (hashed into the contract). Mirrors urim-ts CONFIDENCE_RULE.
 CONFIDENCE_RULE: Final[Mapping[str, ConfidenceFormula]] = MappingProxyType(
-    {"noul": "systemone_normalized", "choice": "vendor_unspecified", "score": "vendor_unspecified"}
+    {
+        "noul": "systemone_normalized",
+        "choice": "vendor_unspecified",
+        "score": "vendor_unspecified",
+    }
 )
 CostSource = Literal["per_call", "estimated_pre_call"]
 

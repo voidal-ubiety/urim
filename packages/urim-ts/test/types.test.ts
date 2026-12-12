@@ -3,12 +3,18 @@ import { test } from "node:test";
 import { defineDecision, noul, choice, score, threshold, createClient } from "../src/index.ts";
 import { JEV, inputSchema } from "./fixtures.ts";
 
-type Equal<A, B> = (<X>() => X extends A ? 1 : 2) extends (<X>() => X extends B ? 1 : 2) ? true : false;
+type Equal<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false;
 const expectType = <T extends true>(_: T): void => undefined;
 
 const def = defineDecision({
-  contract: "t@1.0.0", tiers: [JEV], input: inputSchema,
-  questions: { page: noul("p", { yes: "y", no: "n" }), team: choice("t", { a: "a", b: "b" }), sev: score("s", { lo: "l", hi: "h" }) },
+  contract: "t@1.0.0",
+  tiers: [JEV],
+  input: inputSchema,
+  questions: {
+    page: noul("p", { yes: "y", no: "n" }),
+    team: choice("t", { a: "a", b: "b" }),
+    sev: score("s", { lo: "l", hi: "h" }),
+  },
   failover: { on: [] },
   thresholds: { gate: threshold({ on: "page" }) },
   interpret: ({ answers, cut }) => {
@@ -21,7 +27,8 @@ const def = defineDecision({
     // @ts-expect-error unknown question name
     void answers.nope;
     // @ts-expect-error label outside the space
-    const bad: typeof answers.team.value = "c"; void bad;
+    const bad: typeof answers.team.value = "c";
+    void bad;
     return { escalate: !cut.gate.passes, team: answers.team.value };
   },
 });
@@ -36,8 +43,14 @@ async function typeOnly() {
 }
 void typeOnly;
 
-const noInterpret = defineDecision({ contract: "u@1.0.0", tiers: [JEV], input: inputSchema,
-  questions: { page: noul("p", { yes: "y", no: "n" }) }, failover: { on: [] }, thresholds: {} });
+const noInterpret = defineDecision({
+  contract: "u@1.0.0",
+  tiers: [JEV],
+  input: inputSchema,
+  questions: { page: noul("p", { yes: "y", no: "n" }) },
+  failover: { on: [] },
+  thresholds: {},
+});
 async function defaultValue() {
   const s = await createClient({ adapters: [] }).decideOrThrow(noInterpret, { report: "x" });
   expectType<Equal<typeof s.value.page.value, "yes" | "no">>(true);

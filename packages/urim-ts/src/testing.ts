@@ -7,13 +7,23 @@ export type Adapter = {
   readonly provider: string;
   /** Env var NAME holding the credential; the value is looked up at send time and never logged. */
   readonly credentialEnv?: string;
-  send(req: WireRequest, io: { signal: AbortSignal; fetch: typeof fetch; credential: string }): Promise<WireReply>;
+  send(
+    req: WireRequest,
+    io: {
+      signal: AbortSignal;
+      fetch: typeof fetch;
+      credential: string;
+    },
+  ): Promise<WireReply>;
 };
 export type FakeStep = { fail: ErrorType } | { body: unknown; status?: number } | { hang: true };
 export type FakeProvider = Adapter & { readonly calls: readonly WireRequest[] };
 
 /** `cycle: true` replays each tier's steps round-robin (eval sets, `fit --repeat`). Keys starting with "_" are ignored. */
-export const fakeProvider = (script: Readonly<Record<string, readonly FakeStep[]>>, opts: { readonly cycle?: boolean } = {}): FakeProvider => {
+export const fakeProvider = (
+  script: Readonly<Record<string, readonly FakeStep[]>>,
+  opts: { readonly cycle?: boolean } = {},
+): FakeProvider => {
   const cursor = new Map<string, number>();
   const calls: WireRequest[] = [];
   return {
@@ -29,7 +39,12 @@ export const fakeProvider = (script: Readonly<Record<string, readonly FakeStep[]
       cursor.set(req.tierId, index + 1);
       if ("hang" in step) return new Promise<never>(() => undefined); // only an abort or deadline ends it
       if ("fail" in step) throw new UrimError(step.fail, `scripted ${step.fail}`, { tier: req.tierId });
-      return { status: step.status ?? 200, headers: {}, body: step.body, latencyMs: 0 };
+      return {
+        status: step.status ?? 200,
+        headers: {},
+        body: step.body,
+        latencyMs: 0,
+      };
     },
   };
 };
