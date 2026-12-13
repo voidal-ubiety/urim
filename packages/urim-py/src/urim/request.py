@@ -41,7 +41,16 @@ from .freeze import deep_freeze
 from .jsonfmt import stringify
 from .question import Question
 from .request_validation import request_issue_v2
+from .types import Camp
 from .vocabulary import CapabilityProfileVersion, RequestAdapterRevision
+
+
+def native_question_kind(
+    family: Camp, kind: Literal["binary", "ordinal", "choice"]
+) -> Literal["predicate", "noul", "score", "choice"]:
+    if kind == "binary":
+        return "predicate" if family == "decisions" else "noul"
+    return "score" if kind == "ordinal" else "choice"
 
 
 def _safe_url(v: Any) -> bool:
@@ -317,7 +326,7 @@ def compile_request_v2(
         body_questions = {}
         for q in qs:
             item = {
-                "type": "noul" if q["kind"] == "binary" else "score" if q["kind"] == "ordinal" else "choice",
+                "type": native_question_kind("systemone", q["kind"]),
                 "instructions": q["instructions"],
             }
             if q["kind"] == "binary":
@@ -352,7 +361,7 @@ def compile_request_v2(
         for q in qs:
             item = {
                 "name": q["id"],
-                "type": "predicate" if q["kind"] == "binary" else "score" if q["kind"] == "ordinal" else "choice",
+                "type": native_question_kind("decisions", q["kind"]),
                 "instructions": q["instructions"],
             }
             if q["kind"] == "choice":

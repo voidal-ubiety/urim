@@ -28,6 +28,11 @@ export type CompileOptionsV2 = {
   readonly captureRaw?: boolean;
 };
 
+export function nativeQuestionKind(family: RequestV2["family"], kind: Question["kind"]) {
+  if (kind === "binary") return family === "decisions" ? "predicate" : "noul";
+  return kind === "ordinal" ? "score" : "choice";
+}
+
 function safeURL(value: unknown): value is string {
   if (typeof value !== "string" || /[\s\\]/.test(value)) return false;
   try {
@@ -389,7 +394,7 @@ export function compileRequestV2<I>(
             request.questions.map((q) => [
               q.id,
               {
-                type: q.kind === "binary" ? "noul" : q.kind === "ordinal" ? "score" : "choice",
+                type: nativeQuestionKind("systemone", q.kind),
                 instructions: q.instructions,
                 ...(q.kind === "binary"
                   ? q.criteria === null
@@ -416,7 +421,7 @@ export function compileRequestV2<I>(
           ],
           questions: request.questions.map((q) => ({
             name: q.id,
-            type: q.kind === "binary" ? "predicate" : q.kind === "ordinal" ? "score" : "choice",
+            type: nativeQuestionKind("decisions", q.kind),
             instructions: q.instructions,
             ...(q.kind === "binary"
               ? {}

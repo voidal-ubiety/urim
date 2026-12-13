@@ -21,7 +21,7 @@ from .answer import read_answer
 from .boundary import eval_from_json, eval_to_json, to_json
 from .canonical import sha256
 from .cost import add_decimal_v2, decimal_v2
-from .decision_definition import OrderedDefinition
+from .decision_definition import DefinitionV2, OrderedDefinition
 from .decision_types import DecisionResult, ErrorV2, FailureV2
 from .envelope_reader import json_v2
 from .errors import UrimError
@@ -35,11 +35,13 @@ from .eval_analysis import (
     option_ids,
 )
 from .eval_report import write_markdown
+from .execution import AdapterV2
 from .jsonfmt import stringify
-from .ordered_client import UrimClient
+from .ordered_client import UrimClient, bind_ordered_definition, default_ordered_adapters
 from .question import BinaryQuestion, ChoiceQuestion, Question
+from .request import native_question_kind
 from .routing import RoutingPolicy, RoutingSelection, RoutingTarget
-from .types import Tier, _Absent
+from .types import Camp, _Absent
 
 if TYPE_CHECKING:
     from .cli import CliIo
@@ -211,9 +213,22 @@ def _recordings(text: str) -> dict[tuple[str, str, int], Recording]:
     return recordings
 
 
+def _comparison_adapters(value: object) -> tuple[AdapterV2, ...]:
+    if value is None:
+        return default_ordered_adapters()
+    if not isinstance(value, (list, tuple)) or any(
+        not isinstance(getattr(adapter, "provider", None), str)
+        or not adapter.provider
+        or not callable(getattr(adapter, "send_compiled", None))
+        for adapter in value
+    ):
+        raise ValueError("adapters must be a list or tuple of SDK adapters")
+    return (*value, *default_ordered_adapters())
+
+
 def _targets(
-    decision: OrderedDefinition, routing: RoutingPolicy, selection: str
-) -> list[tuple[RoutingTarget, OrderedDefinition]]:
+    decision: DefinitionV2, routing: RoutingPolicy, selection: str
+) -> list[tuple[RoutingTarget, DefinitionV2]]:
     requested = [] if selection == "all" else [value.strip() for value in selection.split(",")]
 
     def matches(target: RoutingTarget, query: str) -> bool:
@@ -229,15 +244,7 @@ def _targets(
         capability = target.capability
         if capability is None:
             raise ValueError(f"expected one declared tier for routing target {target.tier_id}")
-        tiers = tuple(
-            tier
-            for tier in decision.tiers
-            if (
-                tier.id == target.tier_id
-                if isinstance(tier, Tier)
-                else tier["provider"] == capability.provider and tier["model"] == capability.model
-            )
-        )
+        tiers = tuple(tier for tier in decision.tiers if tier.id == target.tier_id)
         if len(tiers) != 1 or not capability.provider or not capability.model:
             raise ValueError(f"expected one declared tier for routing target {target.tier_id}")
         scoped.append((target, replace(decision, tiers=tiers)))
@@ -354,7 +361,7 @@ def _request_cost(
 
 
 def _questions(
-    decision: OrderedDefinition, test: CompareCase, result: DecisionResult | None, family: str
+    decision: DefinitionV2, test: CompareCase, result: DecisionResult | None, family: Camp
 ) -> list[dict[str, Any]]:
     envelope = None if result is None else result.envelope
     outcomes = {} if envelope is None else {outcome.id: outcome for outcome in envelope.outcomes}
@@ -377,9 +384,7 @@ def _questions(
                 "id": question.id,
                 "text": question.instructions,
                 "kind": question.kind,
-                "native_kind": {"binary": "noul", "ordinal": "score"}.get(question.kind, question.kind)
-                if family == "systemone"
-                else question.kind,
+                "native_kind": native_question_kind(family, question.kind),
                 "labels": labels,
                 "status": "missing" if outcome is None else outcome.status,
                 "reason": None if outcome is None or outcome.status == "answered" else outcome.reason,
@@ -400,9 +405,10 @@ def _questions(
 
 async def _trial(
     target: RoutingTarget,
-    decision: OrderedDefinition,
+    decision: DefinitionV2,
     policy: RoutingPolicy,
     mode: Literal["dev", "prod"],
+    adapters: Sequence[AdapterV2],
     case: CompareCase,
     repeat: int,
     live: bool,
@@ -416,6 +422,7 @@ async def _trial(
     try:
         client = UrimClient(
             mode=mode,
+            adapters=adapters,
             routing=replace(
                 policy,
                 targets=(target,),
@@ -660,7 +667,8 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
     if configured_mode not in ("dev", "prod"):
         raise ValueError("invalid client_mode")
     mode: Literal["dev", "prod"] = "prod" if configured_mode == "prod" else "dev"
-    targets = _targets(decision, routing, options.providers)
+    adapters = _comparison_adapters(getattr(module, "adapters", None))
+    targets = _targets(bind_ordered_definition(decision, routing), routing, options.providers)
     decision_source = io.read_text(options.decision)
     cases_source = io.read_text(options.cases)
     recordings_source = "" if options.recordings is None else io.read_text(options.recordings)
@@ -725,7 +733,9 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
         for case in cases:
             for target, authored in targets:
                 recorded = recordings.get((case.case_id, target.tier_id, repeat))
-                rows.append(await _trial(target, authored, routing, mode, case, repeat, options.live, recorded))
+                rows.append(
+                    await _trial(target, authored, routing, mode, adapters, case, repeat, options.live, recorded)
+                )
     replay_wall_ms = None if options.live else int((perf_counter() - replay_started) * 1000 + 0.5)
     counts = Counter(row["status"] for row in rows)
     summaries = [
