@@ -4,6 +4,8 @@ The SDK source includes `urim eval compare`. Use a build that lists it in `urim 
 
 Export your ordinary `decision` and declarative `routing` policy from a trusted local application module. Use an `.mts` file on Node or a `.py` file in Python. Each declared target needs its existing reviewed capability profile. The comparison executes your module locally, reuses its input schema and questions, and tries each target independently without fallback. Production mode requires a registered lock and does not borrow the app's production registration.
 
+For scoped providers, optionally export an `adapters` array (or a list or tuple in Python) with the same SDK adapter instances used when creating an ordinary client. For example, export `[geminiDecisions({ inputMode: "json-text" })]` from TypeScript or assign `adapters = (gemini_decisions(input_mode="json-text"),)` in Python. Import these factories from `@voidal-ubiety/urim/adapters` or `urim.adapters`. The CLI retains its bundled adapters, binds compact tiers from the authored routing policy, and runs trials independently. Use adapters that honor the client-provided transport in replay mode.
+
 ```sh
 urim eval compare --decision triage.mts --cases cases.jsonl \
   --providers all --recordings native.jsonl --repeats 2 \

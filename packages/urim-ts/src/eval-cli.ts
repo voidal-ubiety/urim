@@ -13,12 +13,14 @@ import {
 import { isRecord } from "./camps/shared.ts";
 import type { CliIo } from "./cli.ts";
 import { addDecimalV2, decimalV2 } from "./cost.ts";
-import { defineOrderedDecision } from "./decision-definition.ts";
+import { defineOrderedDecision, type DefinitionV2 } from "./decision-definition.ts";
 import type { DecisionResult } from "./decision-types.ts";
 import { writeMarkdown } from "./eval-report.ts";
 import { UrimError } from "./errors.ts";
 import { jsonV2 } from "./envelope-reader.ts";
-import { UrimClient } from "./ordered-client.ts";
+import type { AdapterV2 } from "./execution.ts";
+import { bindOrderedDefinition, defaultOrderedAdapters, UrimClient } from "./ordered-client.ts";
+import { nativeQuestionKind } from "./request.ts";
 import { readAnswer, type Question } from "./question.ts";
 import { RoutingPolicy } from "./routing-policy.ts";
 import type { RoutingTarget } from "./routing.ts";
@@ -42,7 +44,7 @@ type Model = {
 };
 type UsageCounts = Pick<Usage, "inputTokens" | "outputTokens">;
 type TrialKey = [string, number];
-type Scoped = { target: RoutingTarget; decision: ReturnType<typeof defineOrderedDecision> };
+type Scoped = { target: RoutingTarget; decision: DefinitionV2 };
 type TrialStatus = "answered" | "error" | "skipped" | "missing_recording" | "missing_credentials";
 
 export const evalUsage =
@@ -206,8 +208,17 @@ function recordingsByKey(text: string): Map<string, Recording> {
   return recordings;
 }
 
+function comparisonAdapters(value: unknown): readonly AdapterV2[] {
+  if (value == null) return defaultOrderedAdapters();
+  if (!Array.isArray(value) || value.some((adapter) =>
+    !isRecord(adapter) || typeof adapter.provider !== "string" || !adapter.provider ||
+    typeof adapter.sendCompiled !== "function"
+  )) throw new Error("adapters must be an array of SDK adapters");
+  return [...value as AdapterV2[], ...defaultOrderedAdapters()];
+}
+
 function scopedTargets(
-  decision: ReturnType<typeof defineOrderedDecision>,
+  decision: DefinitionV2,
   routing: RoutingPolicy,
   selection: string,
 ): Scoped[] {
@@ -220,11 +231,7 @@ function scopedTargets(
   const result = routing.targets
     .filter((target) => !requested.length || requested.some((query) => matches(target, query)))
     .map((target) => {
-      const tiers = decision.tiers.filter((tier) =>
-        "id" in tier
-          ? tier.id === target.tierId
-          : tier.provider === target.capability?.provider && tier.model === target.capability.model,
-      );
+      const tiers = decision.tiers.filter((tier) => tier.id === target.tierId);
       if (
         tiers.length !== 1 ||
         target.capability == null ||
@@ -302,6 +309,7 @@ async function trial(
   { target, decision }: Scoped,
   policy: RoutingPolicy,
   mode: "dev" | "prod",
+  adapters: readonly AdapterV2[],
   test: Case,
   repeat: number,
   live: boolean,
@@ -346,6 +354,7 @@ async function trial(
   try {
     const client = new UrimClient({
       mode,
+      adapters,
       routing: {
         ...policy,
         targets: [target],
@@ -393,12 +402,7 @@ async function trial(
       id: question.id,
       text: question.instructions,
       kind: question.kind,
-      nativeKind:
-        target.capability?.family === "systemone" && question.kind !== "choice"
-          ? question.kind === "binary"
-            ? "noul"
-            : "score"
-          : question.kind,
+      nativeKind: nativeQuestionKind(capability!.family, question.kind),
       labels:
         question.kind === "binary"
           ? [
@@ -629,7 +633,8 @@ export async function compareProviders(args: readonly string[], io: CliIo): Prom
   const routing = RoutingPolicy.fromJSON(module.routing);
   const mode = module.clientMode ?? "dev";
   if (mode !== "dev" && mode !== "prod") throw new Error("invalid clientMode");
-  const targets = scopedTargets(decision, routing, options.providers);
+  const adapters = comparisonAdapters(module.adapters);
+  const targets = scopedTargets(bindOrderedDefinition(decision, routing), routing, options.providers);
   const [decisionSource, casesSource, recordingsSource, mistakeSource, graderSource] =
     await Promise.all([
       io.readText(options.decision),
@@ -690,7 +695,7 @@ export async function compareProviders(args: readonly string[], io: CliIo): Prom
     for (const test of cases) {
       for (const target of targets) {
         const recorded = recordings.get(recordingKey(test.caseId, target.target.tierId, repeat));
-        rows.push(await trial(target, routing, mode, test, repeat, options.live, recorded));
+        rows.push(await trial(target, routing, mode, adapters, test, repeat, options.live, recorded));
       }
     }
   }

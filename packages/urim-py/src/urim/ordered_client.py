@@ -48,6 +48,47 @@ class _ClientOptions(TypedDict, total=False):
     on_hook_error: Callable[[BaseException, SettledV2], None]
 
 
+def default_ordered_adapters() -> tuple[AdapterV2, ...]:
+    return tuple(http_adapter(DESCRIPTORS[provider]) for provider in ORDERED_HTTP_PROVIDERS)
+
+
+def bind_ordered_definition(definition: DefinitionV2 | OrderedDefinition, routing: RoutingPolicy) -> DefinitionV2:
+    tiers = []
+    for entry in definition.tiers:
+        if isinstance(entry, Tier):
+            tiers.append(entry)
+            continue
+        provider, model = entry["provider"], entry["model"]
+        prefix = f"{provider}/{model}@"
+        matches = [
+            t
+            for t in routing.targets
+            if t.capability is not None
+            and t.capability.provider == provider
+            and t.tier_id.startswith(prefix)
+            and "@" not in t.tier_id[len(prefix) :]
+        ]
+        if len(matches) != 1 or (capability := matches[0].capability) is None:
+            raise invalid_definition([Issue("tiers", f"Expected one scoped routing target for {provider}/{model}")])
+        tiers.append(
+            tier(
+                provider=provider,
+                model=model,
+                version=matches[0].tier_id[len(prefix) :],
+                camp=capability.family,
+                question_types=[_QUESTION_TYPES[kind] for kind in capability.question_kinds],
+            )
+        )
+    return define_decision_v2(
+        contract=definition.contract,
+        tiers=tiers,
+        input=definition.input,
+        questions=definition.questions,
+        prepare=definition.prepare,
+        image_field=definition.image_field,
+    )
+
+
 class UrimClient:
     def __init__(
         self,
@@ -70,9 +111,7 @@ class UrimClient:
             self._registered[id(registration.definition)] = (registration.definition, definition)
             bound_registrations.append(RegistrationV2(definition, self._routing, registration.lock))
         self._engine = ClientV2(
-            adapters=tuple(http_adapter(DESCRIPTORS[provider]) for provider in ORDERED_HTTP_PROVIDERS)
-            if adapters is None
-            else adapters,
+            adapters=default_ordered_adapters() if adapters is None else adapters,
             env=env,
             credentials=credentials,
             registrations=bound_registrations,
@@ -83,40 +122,7 @@ class UrimClient:
         registered = self._registered.get(id(definition))
         if registered is not None:
             return registered[1]
-        tiers = []
-        for entry in definition.tiers:
-            if isinstance(entry, Tier):
-                tiers.append(entry)
-                continue
-            provider, model = entry["provider"], entry["model"]
-            prefix = f"{provider}/{model}@"
-            matches = [
-                t
-                for t in self._routing.targets
-                if t.capability is not None
-                and t.capability.provider == provider
-                and t.tier_id.startswith(prefix)
-                and "@" not in t.tier_id[len(prefix) :]
-            ]
-            if len(matches) != 1 or (capability := matches[0].capability) is None:
-                raise invalid_definition([Issue("tiers", f"Expected one scoped routing target for {provider}/{model}")])
-            tiers.append(
-                tier(
-                    provider=provider,
-                    model=model,
-                    version=matches[0].tier_id[len(prefix) :],
-                    camp=capability.family,
-                    question_types=[_QUESTION_TYPES[kind] for kind in capability.question_kinds],
-                )
-            )
-        return define_decision_v2(
-            contract=definition.contract,
-            tiers=tiers,
-            input=definition.input,
-            questions=definition.questions,
-            prepare=definition.prepare,
-            image_field=definition.image_field,
-        )
+        return bind_ordered_definition(definition, self._routing)
 
     def emit(self, definition: DefinitionV2 | OrderedDefinition) -> EmittedV2:
         if isinstance(definition, DecisionFlow):

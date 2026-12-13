@@ -69,6 +69,13 @@ For Python, use --decision triage.py. Supply these three required paths:
     --out FILE          Write the machine-readable plan, trial rows and summary
                         as JSONL. Use this file with eval inspect.
 
+The decision module may also export adapters. Pass the SDK's scoped adapter
+instances in an array (TypeScript) or list or tuple (Python). For example,
+Gemini uses geminiDecisions({ inputMode: "json-text" }) in TypeScript or
+gemini_decisions(input_mode="json-text") in Python. The CLI keeps the stock
+adapters and uses explicit adapters for their matching providers. Use adapters
+that honor the client-provided transport in replay mode.
+
 Select targets and a transport:
 
     --providers LIST    Use all configured targets (default), or a comma-separated

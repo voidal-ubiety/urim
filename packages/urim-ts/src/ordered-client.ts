@@ -1,7 +1,7 @@
 import { DecisionFlow, type FlowPlan, type FlowResult } from "./decision-flow.ts";
 import type { Question } from "./question.ts";
 import { httpAdapter } from "./adapters/index.ts";
-import { createClientRuntimeV2, type ClientDepsV2, type DecideOptionsV2 } from "./execution.ts";
+import { createClientRuntimeV2, type AdapterV2, type ClientDepsV2, type DecideOptionsV2 } from "./execution.ts";
 import { defineDecisionV2, type DefinitionV2, type OrderedDefinition } from "./decision-definition.ts";
 import { DESCRIPTORS, ORDERED_HTTP_PROVIDERS } from "./descriptors.ts";
 import { tier } from "./define.ts";
@@ -32,6 +32,53 @@ const questionTypes: Record<Question["kind"], QuestionType> = {
   ordinal: "score",
 };
 
+export function defaultOrderedAdapters(): AdapterV2[] {
+  return ORDERED_HTTP_PROVIDERS.map((provider) => httpAdapter(DESCRIPTORS[provider]!));
+}
+
+export function bindOrderedDefinition<I>(
+  definition: OrderedDefinition<I>,
+  routing: RoutingPolicy,
+): DefinitionV2<I> {
+  const tiers = definition.tiers.map((entry) => {
+    if ("id" in entry) return entry;
+    const prefix = `${entry.provider}/${entry.model}@`;
+    if (!Array.isArray(routing.targets)) {
+      throw invalidDefinition([
+        { path: "routing.targets", message: "Expected an array of routing targets" },
+      ]);
+    }
+    const matches = routing.targets.filter(
+      (target) =>
+        target?.capability?.provider === entry.provider &&
+        typeof target.tierId === "string" &&
+        target.tierId.startsWith(prefix) &&
+        !target.tierId.slice(prefix.length).includes("@"),
+    );
+    const target = matches[0];
+    if (
+      matches.length !== 1 ||
+      target?.capability == null ||
+      !Array.isArray(target.capability.questionKinds)
+    ) {
+      throw invalidDefinition([
+        {
+          path: "tiers",
+          message: `Expected one scoped routing target for ${entry.provider}/${entry.model}`,
+        },
+      ]);
+    }
+    return tier({
+      provider: entry.provider,
+      model: entry.model,
+      version: target.tierId.slice(prefix.length),
+      camp: target.capability.family,
+      questionTypes: target.capability.questionKinds.map((kind: Question["kind"]) => questionTypes[kind]),
+    });
+  });
+  return defineDecisionV2({ ...definition, tiers });
+}
+
 export class UrimClient {
   readonly #routing: RoutingPolicy;
   readonly #telemetry: DecisionTelemetry | undefined;
@@ -45,7 +92,7 @@ export class UrimClient {
     this.#production = deps.mode === ClientMode.Prod;
     this.#runtime = createClientRuntimeV2({
       ...deps,
-      adapters: adapters ?? ORDERED_HTTP_PROVIDERS.map((provider) => httpAdapter(DESCRIPTORS[provider]!)),
+      adapters: adapters ?? defaultOrderedAdapters(),
       registrations: (registrations ?? []).map(({ definition, lock }) => {
         const bound = this.#bind(definition);
         this.#registered.set(definition, bound);
@@ -76,43 +123,7 @@ export class UrimClient {
 
     const registered = this.#registered.get(definition);
     if (registered !== undefined) return registered;
-    const tiers = definition.tiers.map((entry) => {
-      if ("id" in entry) return entry;
-      const prefix = `${entry.provider}/${entry.model}@`;
-      if (!Array.isArray(this.#routing.targets)) {
-        throw invalidDefinition([
-          { path: "routing.targets", message: "Expected an array of routing targets" },
-        ]);
-      }
-      const matches = this.#routing.targets.filter(
-        (target) =>
-          target?.capability?.provider === entry.provider &&
-          typeof target.tierId === "string" &&
-          target.tierId.startsWith(prefix) &&
-          !target.tierId.slice(prefix.length).includes("@"),
-      );
-      const target = matches[0];
-      if (
-        matches.length !== 1 ||
-        target?.capability == null ||
-        !Array.isArray(target.capability.questionKinds)
-      ) {
-        throw invalidDefinition([
-          {
-            path: "tiers",
-            message: `Expected one scoped routing target for ${entry.provider}/${entry.model}`,
-          },
-        ]);
-      }
-      return tier({
-        provider: entry.provider,
-        model: entry.model,
-        version: target.tierId.slice(prefix.length),
-        camp: target.capability.family,
-        questionTypes: target.capability.questionKinds.map((kind: Question["kind"]) => questionTypes[kind]),
-      });
-    });
-    return defineDecisionV2({ ...definition, tiers });
+    return bindOrderedDefinition(definition, this.#routing);
   }
 
   emit<I>(definition: OrderedDefinition<I>) {
