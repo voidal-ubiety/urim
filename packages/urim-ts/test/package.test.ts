@@ -34,8 +34,8 @@ test("capability version symbols keep their public wire values", async () => {
   assert.equal(RequestAdapterRevision.Request1, "urim/request-1");
 });
 
-test("release metadata: 0.1.0-alpha.1, publishable, Apache-2.0, repository", () => {
-  assert.equal(pkg.version, "0.1.0-alpha.1");
+test("release metadata: 0.1.0-alpha.2, publishable, Apache-2.0, repository", () => {
+  assert.equal(pkg.version, "0.1.0-alpha.2");
   assert.deepEqual(pkg.publishConfig, { access: "public", tag: "alpha" });
   const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
   assert.equal(lock.version, pkg.version);
@@ -64,7 +64,7 @@ test("published entry points are built JS + .d.ts under dist/; source only under
     });
   }
   assert.deepEqual(pkg.bin, { urim: "dist/bin/urim.js" });
-  assert.deepEqual(pkg.files, ["dist", "LICENSE", "NOTICE"]);
+  assert.deepEqual(pkg.files, ["dist", "CLI.md", "man/urim.1", "LICENSE", "NOTICE"]);
 });
 
 test("the ordinary routing policy type declares its own public shape", () => {
@@ -155,5 +155,17 @@ test("execution lock operations and the decision envelope reader have one public
   }
   for (const name of ["createLockV2", "serializeLockV2", "parseLockV2", "validateLockV2", "readEnvelopeV2"]) {
     assert.equal(name in sdk, false, name);
+  }
+});
+
+test("both distributions ship the same offline helpfile and section-one manual", () => {
+  assert.deepEqual(pkg.man, ["./man/urim.1"]);
+  for (const [npmFile, pythonFile] of [
+    ["CLI.md", "src/urim/CLI.md"],
+    ["man/urim.1", "man/urim.1"],
+  ]) {
+    const actual = readFileSync(new URL(`../${npmFile}`, import.meta.url), "utf8");
+    const expected = readFileSync(new URL(`../../urim-py/${pythonFile}`, import.meta.url), "utf8");
+    assert.equal(actual, expected);
   }
 });

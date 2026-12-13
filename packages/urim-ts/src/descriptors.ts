@@ -353,3 +353,11 @@ export const header = (headers: Readonly<Record<string, string>>, name: string):
   const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
   return key === undefined ? undefined : headers[key];
 };
+
+export const jevImageHeader = "typesafe-danger-zone-images";
+export function nativeImageBinding(provider: string, model: string) {
+  if (provider === "typesafe" && model === "jev-preview") return "asset";
+  if (provider === "liquid" && model === "d1.2") return "images";
+  if (provider === "openai" && model === "gpt-6-luna") return "content";
+  return null;
+}

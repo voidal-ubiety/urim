@@ -70,7 +70,11 @@
       "stdout": [],
       "stderr": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "written": {}
     },
@@ -90,7 +94,11 @@
       "stdout": [],
       "stderr": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "written": {}
     },
@@ -105,7 +113,11 @@
       "stdout": [],
       "stderr": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "written": {}
     },
@@ -118,7 +130,11 @@
       "stdout": [],
       "stderr": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "written": {}
     },
@@ -130,7 +146,11 @@
       "exit": 0,
       "stdout": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "stderr": [],
       "written": {}
@@ -143,7 +163,11 @@
       "exit": 0,
       "stdout": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "stderr": [],
       "written": {}
@@ -156,7 +180,11 @@
       "exit": 0,
       "stdout": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "stderr": [],
       "written": {}
@@ -169,8 +197,7 @@
       ],
       "exit": 0,
       "stdout": [
-        "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "urim providers\n\nGenerate typed provider constants from a local registry JSON file.\n\n    urim providers --registry registry.json --out generated/providers.ts\n\nRequired options:\n\n    --registry FILE     Read the provider registry from this JSON file.\n    --out FILE          Write generated source here. Node generates TypeScript.\n                        Python generates Python for a .py filename and\n                        TypeScript for other filenames.\n\nOptional:\n\n    --import MODULE     Import tier from MODULE in the generated file.\n                        Defaults to ./define.ts for TypeScript and urim for Python."
       ],
       "stderr": [],
       "written": {}
@@ -182,7 +209,11 @@
       "stdout": [],
       "stderr": [
         "usage:",
-        "  urim providers --registry <registry.json> --out <file.ts>"
+        "  urim providers --registry <registry.json> --out <file.ts>",
+        "  urim eval compare --decision <file> --cases <cases.jsonl> --out <report.jsonl> [--providers all|<providers-or-tier-ids>] [--recordings <native.jsonl> | --live] [--repeats <n>] [--details] [--markdown <report.md>] [--baseline <target>] [--action <question-id>] [--action-map <grader.json>] [--mistakes <rules.json>] [--revision <revision>]",
+        "  urim eval inspect --report <report.jsonl> --case <caseId>",
+        "  urim help <command>     Show options and examples (e.g. urim help eval compare).",
+        "  urim man                Read the complete offline manual."
       ],
       "written": {}
     }

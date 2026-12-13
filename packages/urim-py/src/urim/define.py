@@ -73,6 +73,7 @@ def define_decision(
     tiers: Sequence[Tier | CompactTier],
     input: SchemaAdapter,
     questions: Sequence[OrderedQuestion],
+    image_field: str | None = None,
     prepare: Callable[[Any], Any] | None = None,
 ) -> OrderedDefinition: ...
 
@@ -97,6 +98,7 @@ def define_decision(
     tiers: Sequence[Tier | CompactTier],
     input: SchemaAdapter,
     questions: Mapping[str, Question] | Sequence[OrderedQuestion],
+    image_field: str | None = None,
     failover_on: Sequence[str] | None = None,
     thresholds: Mapping[str, Threshold] | None = None,
     prepare: Callable[[Any], Any] | None = None,
@@ -108,12 +110,10 @@ def define_decision(
                 [Issue("definition", "ordered definitions take fallback in the client routing policy")]
             )
         return capture_ordered_definition(
-            contract=contract,
-            tiers=tiers,
-            input=input,
-            questions=questions,
-            prepare=prepare,
+            contract=contract, tiers=tiers, input=input, questions=questions, prepare=prepare, image_field=image_field
         )
+    if image_field is not None:
+        raise invalid_definition([Issue("image_field", "native images require ordered questions")])
     if failover_on is None:
         raise TypeError("legacy definitions require failover_on")
     if any(not isinstance(item, Tier) for item in tiers):

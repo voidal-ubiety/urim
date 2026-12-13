@@ -10,6 +10,7 @@ Rules:
 from __future__ import annotations
 
 import dataclasses
+import re
 import types as _pytypes
 import typing
 from collections.abc import Mapping
@@ -53,6 +54,31 @@ def to_json(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [to_json(v) for v in value]
     return value
+
+
+# CLI evaluation records carry SDK members and opaque case/provider data together.
+_EVAL_OPAQUE = frozenset({"input", "expected", "observed", "body", "mapping", "counts"})
+
+
+def _eval_members(value: Any, *, encode: bool) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            (json_name(key) if encode else re.sub(r"[A-Z]", lambda letter: "_" + letter[0].lower(), key)): item
+            if key in _EVAL_OPAQUE
+            else _eval_members(item, encode=encode)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_eval_members(item, encode=encode) for item in value]
+    return value
+
+
+def eval_to_json(record: Mapping[str, Any]) -> dict[str, Any]:
+    return typing.cast(dict[str, Any], _eval_members(record, encode=True))
+
+
+def eval_from_json(record: Mapping[str, Any]) -> dict[str, Any]:
+    return typing.cast(dict[str, Any], _eval_members(record, encode=False))
 
 
 @cache

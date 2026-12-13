@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A: binds the CLI to the real filesystem. No network.
+// Bind the CLI to the real filesystem. Only explicit live comparisons use the network.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { main } from "../src/cli.ts";

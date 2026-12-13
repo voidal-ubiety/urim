@@ -327,3 +327,14 @@ __all__ = [
     "model_spec_for",
     "replace",
 ]
+
+
+JEV_IMAGE_HEADER = "typesafe-danger-zone-images"
+
+
+def native_image_binding(provider: str, model: str) -> str | None:
+    return {
+        ("typesafe", "jev-preview"): "asset",
+        ("liquid", "d1.2"): "images",
+        ("openai", "gpt-6-luna"): "content",
+    }.get((provider, model))

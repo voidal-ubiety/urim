@@ -138,10 +138,7 @@ def _prepare(
     except Exception:
         return fail(ErrorV2("invalid_input", "input schema or preparation failed"))
     prepared_def = define_decision_v2(
-        contract=d.contract,
-        tiers=d.tiers,
-        questions=d.questions,
-        input=_Identity(schema),
+        contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema), image_field=d.image_field
     )
     compiled = []
     for tier in d.tiers:

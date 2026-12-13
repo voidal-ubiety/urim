@@ -8,7 +8,7 @@ export const gate = defineDecision({
   tiers: [JEV, CLEF],
   input: inputSchema,
   questions: { page: noul("Page?", { yes: "y", no: "n" }) },
- 
+
   failover: { on: [] },
   thresholds: { gate: threshold({ on: "page", objective: { minPrecision: 0.75 } }) },
 });

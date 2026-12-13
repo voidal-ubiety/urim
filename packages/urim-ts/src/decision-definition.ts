@@ -11,6 +11,7 @@ export type OrderedDefinition<I = unknown, T extends CompactTier = Tier | Compac
   Definition<I>,
   "contract" | "input" | "prepare"
 > & {
+  readonly imageField?: string;
   readonly tiers: readonly T[];
   readonly questions: readonly Question[];
 };
@@ -42,7 +43,16 @@ function captureDefinition<I, T extends CompactTier>(
     (spec.prepare !== undefined && typeof spec.prepare !== "function")
   )
     bad("invalid definition/schema/preparation");
-  if (Object.keys(spec).some((k) => !["contract", "tiers", "input", "prepare", "questions"].includes(k)))
+  if (
+    spec.imageField !== undefined &&
+    (typeof spec.imageField !== "string" || !spec.imageField.trim())
+  )
+    bad("invalid image field");
+  if (
+    Object.keys(spec).some(
+      (k) => !["contract", "tiers", "input", "prepare", "questions", "imageField"].includes(k),
+    )
+  )
     bad("unknown definition feature");
   if (!Array.isArray(spec.tiers) || !spec.tiers.length || !jsonV2(spec.tiers)) bad("invalid tiers");
   const ids = new Set<string>();
@@ -51,7 +61,9 @@ function captureDefinition<I, T extends CompactTier>(
     if (
       !t ||
       typeof t !== "object" ||
-      Object.keys(t).some((k) => !["id", "provider", "model", "version", "camp", "questionTypes"].includes(k))
+      Object.keys(t).some(
+        (k) => !["id", "provider", "model", "version", "camp", "questionTypes"].includes(k),
+      )
     )
       bad("invalid tier fields");
     if (
@@ -99,7 +111,8 @@ function captureDefinition<I, T extends CompactTier>(
       "instructions",
       q.kind === "binary" ? "criteria" : q.kind === "choice" ? "options" : "levels",
     ];
-    if (Object.keys(q).some((k) => !allowed.includes(k))) bad(`question "${q.id}": unknown question feature`);
+    if (Object.keys(q).some((k) => !allowed.includes(k)))
+      bad(`question "${q.id}": unknown question feature`);
     if (
       q.kind === "binary" &&
       q.criteria !== null &&
@@ -128,6 +141,7 @@ function captureDefinition<I, T extends CompactTier>(
     tiers,
     input,
     questions: deepFreeze(structuredClone(spec.questions)),
+    ...(spec.imageField === undefined ? {} : { imageField: spec.imageField }),
     ...(spec.prepare === undefined ? {} : { prepare: spec.prepare }),
   });
 }

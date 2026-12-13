@@ -62,6 +62,9 @@ Use the same layout for TypeScript object types and Python constructors with thr
 One or two short fields can stay inline. In examples and tests, separate setup, execution, and assertions
 with a blank line where it helps readers follow the steps. Keep adjacent checks for the same condition together.
 
+Run `python3 scripts/check-layout.py` after installing the TypeScript dev dependencies to check field layout
+and whitespace in source, examples, and tests. The generated provider registry follows its generator.
+
 ## Pull request checklist
 
 - [ ] `packages/check.sh` passes locally under Python 3.11 and 3.13.

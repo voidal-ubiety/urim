@@ -35,6 +35,7 @@ class DefinitionV2:
     input: SchemaAdapter
     questions: tuple[Question, ...]
     prepare: Callable[[Any], Any] | None = None
+    image_field: str | None = None
 
 
 class CompactTier(TypedDict):
@@ -49,6 +50,7 @@ class OrderedDefinition:
     input: SchemaAdapter
     questions: tuple[Question, ...]
     prepare: Callable[[Any], Any] | None = None
+    image_field: str | None = None
 
 
 def define_decision_v2(
@@ -57,6 +59,7 @@ def define_decision_v2(
     tiers: Sequence[Tier],
     input: SchemaAdapter,
     questions: Sequence[Question],
+    image_field: str | None = None,
     prepare: Callable[[Any], Any] | None = None,
 ) -> DefinitionV2:
     captured = capture_ordered_definition(
@@ -65,6 +68,7 @@ def define_decision_v2(
         input=input,
         questions=questions,
         prepare=prepare,
+        image_field=image_field,
         allow_compact=False,
     )
     return DefinitionV2(
@@ -73,6 +77,7 @@ def define_decision_v2(
         captured.input,
         captured.questions,
         captured.prepare,
+        captured.image_field,
     )
 
 
@@ -82,6 +87,7 @@ def capture_ordered_definition(
     tiers: Sequence[Tier | CompactTier],
     input: SchemaAdapter,
     questions: Sequence[Question],
+    image_field: str | None = None,
     prepare: Callable[[Any], Any] | None = None,
     allow_compact: bool = True,
 ) -> OrderedDefinition:
@@ -91,6 +97,7 @@ def capture_ordered_definition(
     if (
         not isinstance(contract, str)
         or not contract
+        or (image_field is not None and (not isinstance(image_field, str) or not image_field.strip()))
         or not callable(getattr(input, "parse", None))
         or not callable(getattr(input, "to_json_schema", None))
         or (prepare is not None and not callable(prepare))
@@ -162,4 +169,5 @@ def capture_ordered_definition(
         _CapturedSchema(input.parse, input.to_json_schema),
         tuple(questions),
         prepare,
+        image_field,
     )

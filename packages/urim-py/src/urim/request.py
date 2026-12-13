@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -26,10 +28,12 @@ from .decision_types import (
 )
 from .descriptors import (
     DESCRIPTORS,
+    JEV_IMAGE_HEADER,
     MICROSOFT_DECISIONS_PATH,
     is_cloudflare_clef_scope,
     is_gemini_decisions_scope,
     is_microsoft_decisions_scope,
+    native_image_binding,
 )
 from .envelope_reader import count_v2, json_v2
 from .errors import Issue
@@ -178,6 +182,7 @@ def compile_request_v2(
             input=definition.input,
             questions=definition.questions,
             prepare=definition.prepare,
+            image_field=definition.image_field,
         )
     except Exception:
         return fail("invalid_definition", "invalid ordered definition", "definition")
@@ -269,10 +274,34 @@ def compile_request_v2(
     if issue is not None:
         return fail(issue.type, issue.message, "request")
     request = from_json(RequestV2, candidate)
+    field = d.image_field
+    binding = native_image_binding(t.provider, model)
+    remaining = dict(candidate["state"])
+    if field is not None:
+        if binding is None:
+            return fail("invalid_definition", "target has no supported image binding", json_name("image_field"))
+        if binding == "asset" and actual_headers.get(JEV_IMAGE_HEADER) != "true":
+            return fail(
+                "invalid_definition",
+                "image binding requires the reviewed feature header to be true",
+                json_name("feature_headers"),
+            )
+        image = remaining.pop(field, None)
+        if not isinstance(image, str) or not image.startswith(("data:image/png;base64,", "data:image/jpeg;base64,")):
+            return fail("invalid_input", "expected a base64 PNG or JPEG data URL", field)
+        image_format = "png" if image.startswith("data:image/png;") else "jpeg"
+        data = image.split(",", 1)[1]
+        signature = bytes.fromhex("89504e470d0a1a0a" if image_format == "png" else "ffd8ff")
+        try:
+            decoded = base64.b64decode(data, validate=True)
+        except (ValueError, binascii.Error):
+            return fail("invalid_input", "invalid image encoding or signature for the declared format", field)
+        if not decoded.startswith(signature) or base64.b64encode(decoded).decode() != data:
+            return fail("invalid_input", "invalid image encoding or signature for the declared format", field)
     if microsoft and _has_foundry_image_reference(request.state):
         return fail("invalid_input", "Microsoft Foundry text scope cannot reference image assets", "state")
     if request.family == "decisions":
-        depth, values, nbytes = _state_size(candidate["state"])
+        depth, values, nbytes = _state_size(remaining)
         if depth > 32 or values > 10_000 or nbytes > 262_144:
             return fail("invalid_input", "input_json exceeds depth/value/compact UTF-8 byte bounds", "state")
         for q in candidate["questions"]:
@@ -343,6 +372,32 @@ def compile_request_v2(
             "questions": body_questions_array,
         }
         path = "/v1/decisions"
+    if field is not None:
+        if binding == "asset":
+            asset_id = "c742bb58-79fb-42bb-8195-e5d55f97b458"
+            body.update(
+                state={**remaining, field: asset_id},
+                assets={
+                    asset_id: {
+                        "type": "image",
+                        "format": image_format,
+                        "data_base64": data,
+                    }
+                },
+            )
+        elif binding == "images":
+            body.update(state=remaining, images=[image])
+        else:
+            body["input"] = [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": canonicalize(remaining)},
+                        {"type": "input_image", "image_url": image},
+                    ],
+                }
+            ]
     wire = CompiledWireV2(t.id, t.camp, path, deep_freeze(body), str(target), deep_freeze(actual_headers))
     return CompileSuccessV2(
         True,

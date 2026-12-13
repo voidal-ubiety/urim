@@ -131,6 +131,7 @@ def capture_execution_v2(
         input=definition.input,
         questions=definition.questions,
         prepare=definition.prepare,
+        image_field=definition.image_field,
     )
     if not _valid_policy(d, policy):
         raise UrimError("invalid_definition", "invalid explicit V2 routing or metric policy")
@@ -167,11 +168,9 @@ def capture_execution_v2(
         raise UrimError("invalid_definition", "invalid input schema JSON")
     schema = deep_freeze(schema)
     probe = define_decision_v2(
-        contract=d.contract,
-        tiers=d.tiers,
-        questions=d.questions,
-        input=_Identity(schema),
+        contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema), image_field=d.image_field
     )
+    probe_state = {} if d.image_field is None else {d.image_field: "data:image/png;base64,iVBORw0KGgo="}
     pins = _pins(d, bindings.adapters)
     for tier, pin in zip(d.tiers, pins, strict=True):
         if pin[json_name("descriptor_hash")] is None:
@@ -184,7 +183,7 @@ def capture_execution_v2(
         c = compile_request_v2(
             probe,
             tier.id,
-            {},
+            probe_state,
             capability=t.capability,
             endpoint=t.endpoint,
             api_version=t.api_version,
@@ -219,6 +218,8 @@ def capture_execution_v2(
         pins=pins,
         limitations=limitations,
     )
+    if d.image_field is not None:
+        document.update(_data(image_field=d.image_field))
     text = canonicalize(document)
     return CapturedExecutionV2(
         d, policy, schema, EmittedV2(deep_freeze(document), text, sha256(text), tuple(limitations))
@@ -270,6 +271,7 @@ def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
                     "bindings",
                     "pins",
                     "limitations",
+                    *(("image_field",) if json_name("image_field") in d else ()),
                 ),
             )
             or not _version_two(d[json_name("urim_contract")])
@@ -301,7 +303,10 @@ def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
             tiers=tuple(from_json(Tier, t) for t in d["tiers"]),
             questions=tuple(question_from_json(q) for q in d["questions"]),
             input=_Identity(d["input"]),
+            image_field=d.get(json_name("image_field")),
         )
+        if json_name("image_field") in d and definition.image_field is None:
+            _bad("invalid image field")
         if to_json(definition.tiers) != d["tiers"] or to_json(definition.questions) != d["questions"]:
             _bad("invalid normalized definition shape")
         if not isinstance(d["pins"], list) or len(d["pins"]) != len(definition.tiers):

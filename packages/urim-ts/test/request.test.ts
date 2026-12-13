@@ -71,7 +71,10 @@ for (const v of cases.filter((v: any) => v.expected.kind === "request"))
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.deepEqual(result.compiled.request, v.request);
-    assert.deepEqual({ path: result.compiled.wire.path, body: result.compiled.wire.body }, v.expected.wire);
+    assert.deepEqual(
+      { path: result.compiled.wire.path, body: result.compiled.wire.body },
+      v.expected.wire,
+    );
   });
 test("unknown capability yields no dispatch artifact", () => {
   const v = cases.find((v: any) => v.id === "decisions_binary_request");
@@ -214,7 +217,10 @@ test("bounded state handles UTF-8 bytes, container depth and conservative value 
   assert.ok(run(state));
   assert.equal(run({ child: state }), false);
   assert.ok(run(Object.fromEntries(Array.from({ length: 4999 }, (_, i) => [String(i), 0]))));
-  assert.equal(run(Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [String(i), 0]))), false);
+  assert.equal(
+    run(Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [String(i), 0]))),
+    false,
+  );
   const overhead = Buffer.byteLength(JSON.stringify({ text: "" }));
   assert.ok(run({ text: "x".repeat(262144 - overhead) }));
   assert.equal(run({ text: "x".repeat(262145 - overhead) }), false);
@@ -239,7 +245,10 @@ test("compiler snapshots caller data and does not freeze caller-owned input/prof
   (original.questions[0] as any).instructions = "changed";
   (profile as any).revision = "changed";
   assert.equal(result.compiled.request.state["text"], "before");
-  assert.equal(result.compiled.request.questions[0]!.instructions, seed.request.questions[0].instructions);
+  assert.equal(
+    result.compiled.request.questions[0]!.instructions,
+    seed.request.questions[0].instructions,
+  );
   assert.equal(result.compiled.capability.revision, "1");
   assert.equal(Object.isFrozen(state), false);
   assert.equal(Object.isFrozen(original.questions), false);
@@ -263,11 +272,19 @@ test("schema and prepare errors are typed without echoing exception or input tex
     {
       input: {
         ...input,
-        parse: () => ({ ok: false as const, issues: [{ path: "private", message: "private sentinel" }] }),
+        parse: () => ({
+          ok: false as const,
+          issues: [{ path: "private", message: "private sentinel" }],
+        }),
       },
     },
   ]) {
-    const r = compileRequestV2(defineDecisionV2({ ...def, ...override }), t.id, "private sentinel", options);
+    const r = compileRequestV2(
+      defineDecisionV2({ ...def, ...override }),
+      t.id,
+      "private sentinel",
+      options,
+    );
     assert.equal(r.ok, false);
     if (!r.ok) {
       assert.equal(r.error.type, "invalid_input");
@@ -293,14 +310,17 @@ test("prototype-looking IDs remain own keys; unsupported tiers and malformed def
     [{ ...r.questions[0], criteria: undefined }],
     [{ ...r.questions[0], id: false }],
   ])
-    assert.throws(() => defineDecisionV2({ ...def, questions } as any), { type: "invalid_definition" });
+    assert.throws(() => defineDecisionV2({ ...def, questions } as any), {
+      type: "invalid_definition",
+    });
 });
 test("lower model bounds and common option/question bounds both apply", () => {
   const v = cases.find((v: any) => v.id === "decisions_ordinal_request");
   const { t, def, profile, options } = setup(v.request);
   for (const maxOrdinalLevels of [null, 2])
     assert.equal(
-      compileRequestV2(def, t.id, {}, { ...options, capability: { ...profile, maxOrdinalLevels } }).ok,
+      compileRequestV2(def, t.id, {}, { ...options, capability: { ...profile, maxOrdinalLevels } })
+        .ok,
       false,
     );
   const base = { ...seed.request.questions[0], id: "flag" };
@@ -365,4 +385,172 @@ test("native text length counts Unicode code points rather than UTF-16 units", (
   request.questions[0].id = "😀".repeat(524289);
   const { t, def, options } = setup(request);
   assert.ok(compileRequestV2(def, t.id, {}, options).ok);
+});
+
+test("an explicitly bound PNG is a native OpenAI image alongside the remaining state", () => {
+  const { t, def, options } = setup({ ...seed.request, model: OPENAI.model });
+  const visual = defineDecisionV2({ ...def, imageField: "photo" });
+  const photo = "data:image/png;base64,iVBORw0KGgo=";
+  const result = compileRequestV2(
+    visual,
+    t.id,
+    {
+      text: "Inspect",
+      count: 3,
+      photo,
+    },
+    options,
+  );
+  assert.ok(result.ok);
+  const body = result.compiled.wire.body as { input: { content: unknown[] }[] };
+  assert.deepEqual(body.input[0]!.content, [
+    { type: "input_text", text: '{"count":3,"text":"Inspect"}' },
+    { type: "input_image", image_url: photo },
+  ]);
+  for (const bad of [null, "", "https://example.invalid/image", "data:image/png;base64,!"]) {
+    const rejected = compileRequestV2(visual, t.id, { photo: bad }, options);
+    assert.equal(rejected.error?.type, "invalid_input");
+  }
+});
+
+for (const [format, photo] of Object.entries({
+  png: "data:image/png;base64,iVBORw0KGgo=",
+  jpeg: "data:image/jpeg;base64,/9j/4AD/2Q==",
+})) {
+  test(`stock client sends native ${format} for both decision shapes`, async () => {
+    const { UrimClient, defineDecision, defineDecisionFlow, FlowBranch } =
+      await import("../src/index.ts");
+    const { t, profile } = setup({ ...seed.request, model: OPENAI.model });
+    const routing = {
+      targets: [
+        {
+          tierId: t.id,
+          endpoint: profile.endpoint,
+          capability: profile,
+        },
+      ],
+    };
+    const transport: RequestInit[] = [];
+    const client = new UrimClient({
+      routing,
+      credentials: { openai: "fixture" },
+      fetch: async (_, init) => {
+        transport.push(init!);
+        return new Response(
+          JSON.stringify({
+            model: t.model,
+            usage: { input_tokens: 3, output_tokens: 1 },
+            answers: [
+              {
+                name: "color",
+                type: "choice",
+                choice: "red",
+                confidence: 1,
+                probabilities: [
+                  { value: "red", probability: 1 },
+                  { value: "blue", probability: 0 },
+                ],
+              },
+            ],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const question = {
+      id: "color",
+      kind: "choice",
+      instructions: "Which color?",
+      options: [
+        { id: "red", description: "Red" },
+        { id: "blue", description: "Blue" },
+      ],
+    } as const;
+    const spec = {
+      contract: "demo.color",
+      tiers: [t],
+      input,
+      imageField: "photo",
+    };
+    const ordinary = defineDecision({ ...spec, questions: [question] });
+    const flow = defineDecisionFlow({
+      ...spec,
+      start: new FlowBranch({ question, cases: { red: "hold", blue: "pass" } }),
+    });
+    const answer = await client.decide(ordinary, { photo });
+    assert.ok(answer.ok, JSON.stringify(answer.error));
+    const result = await client.decide(flow, { photo });
+    assert.ok(result.ok);
+    assert.equal(result.disposition, "hold");
+    assert.equal(transport.length, 2);
+    for (const init of transport) {
+      assert.deepEqual(JSON.parse(String(init.body)).input[0].content[1], {
+        type: "input_image",
+        image_url: photo,
+      });
+    }
+    const missing = await client.decide(ordinary, {});
+    assert.equal(missing.error?.type, "invalid_input");
+    for (const invalid of [
+      "data:image/png;base64,/9j/4AD/2Q==",
+      "data:image/jpeg;base64,iVBORw0KGgo=",
+      "data:image/jpeg;base64,!",
+    ]) {
+      assert.equal((await client.decide(flow, { photo: invalid })).error?.type, "invalid_input");
+    }
+    assert.equal(transport.length, 2);
+  });
+}
+
+test("Jev image compilation requires the reviewed feature header on both scopes", () => {
+  const { provider } = JSON.parse(
+    readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8"),
+  ).systemone;
+  const { profile, def } = setup({
+    ...seed.request,
+    family: "systemone",
+    model: "jev-preview",
+  });
+  const t = tier({
+    provider,
+    model: "jev-preview",
+    version: "1",
+    camp: "systemone",
+    questionTypes: ["noul"],
+  });
+  const visual = defineDecisionV2({
+    ...def,
+    tiers: [t],
+    imageField: "photo",
+  });
+  const name = provider + "-danger-zone-images";
+  const enabled = { [name]: "true" };
+  const disabled = { [name]: "false" };
+  function compile(featureHeaders: Record<string, string>, reviewed: Record<string, string>) {
+    return compileRequestV2(
+      visual,
+      t.id,
+      { photo: "data:image/png;base64,iVBORw0KGgo=" },
+      {
+        endpoint: profile.endpoint,
+        featureHeaders,
+        capability: {
+          ...profile,
+          provider,
+          featureHeaders: reviewed,
+        },
+      },
+    );
+  }
+  for (const [target, reviewed] of [
+    [{}, {}],
+    [enabled, {}],
+    [{}, enabled],
+    [disabled, disabled],
+  ] as const) {
+    assert.equal(compile(target, reviewed).error?.type, "invalid_definition");
+  }
+  const compiled = compile(enabled, enabled);
+  assert.ok(compiled.ok);
+  assert.deepEqual(compiled.compiled.wire.headers, enabled);
 });

@@ -109,7 +109,10 @@ export function createClientV2(deps: ClientDepsV2): ClientV2 {
 /** Internal runtime shared by the explicit engine and the client-scoped facade. */
 export function createClientRuntimeV2(deps: ClientDepsV2) {
   const { env: explicitEnv, credentials: overrides, ...config } = deps;
-  deps = { ...config, ...(config.hookIds === undefined ? {} : { hookIds: structuredClone(config.hookIds) }) };
+  deps = {
+    ...config,
+    ...(config.hookIds === undefined ? {} : { hookIds: structuredClone(config.hookIds) }),
+  };
   if (deps.mode !== undefined && !["dev", "prod"].includes(deps.mode))
     throw new UrimError("lock_violation", "invalid V2 mode");
   const credentials = new Map(
@@ -125,14 +128,20 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   const defaultCredentials = new Map<AdapterV2, string>();
   for (const adapter of adapters) {
     const name = adapter.credentialEnv;
-    if (name === undefined || (adapter.provider !== "*" && credentials.has(adapter.provider))) continue;
+    if (name === undefined || (adapter.provider !== "*" && credentials.has(adapter.provider)))
+      continue;
     const alternate = adapter.fallbackCredentialEnv;
-    const value = environment?.[name] || (alternate === undefined ? undefined : environment?.[alternate]);
+    const value =
+      environment?.[name] || (alternate === undefined ? undefined : environment?.[alternate]);
     defaultCredentials.set(adapter, typeof value === "string" ? value : "");
   }
   if (
     deps.deadlineMs !== undefined &&
-    !(typeof deps.deadlineMs === "number" && Number.isFinite(deps.deadlineMs) && deps.deadlineMs > 0)
+    !(
+      typeof deps.deadlineMs === "number" &&
+      Number.isFinite(deps.deadlineMs) &&
+      deps.deadlineMs > 0
+    )
   )
     throw new UrimError("invalid_definition", "deadlineMs must be finite and positive");
   const bindings = (): RuntimeBindingsV2 => ({
@@ -158,8 +167,10 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   if (deps.mode === "prod" && !registrations.length)
     throw new UrimError("lock_violation", "V2 prod requires registered definition/policy locks");
   const allowedDeadline = (ms: number | undefined) =>
-    deps.mode !== "prod" || deps.deadlineMs === undefined || (ms !== undefined && ms <= deps.deadlineMs);
-  const prepare = <I,>(
+    deps.mode !== "prod" ||
+    deps.deadlineMs === undefined ||
+    (ms !== undefined && ms <= deps.deadlineMs);
+  const prepare = <I>(
     definition: DefinitionV2<I>,
     input: I,
     policyIn: RoutingPolicy,
@@ -202,10 +213,14 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       tiers: def.tiers,
       questions: def.questions,
       input: identity,
+      ...(def.imageField === undefined ? {} : { imageField: def.imageField }),
     });
     const compiled = def.tiers.map((t) => {
       const target = policy.targets.find((x) => x.tierId === t.id)!;
-      if (requiredNativeConfidence.length > 0 && target.capability?.nativeChoiceConfidence !== true) {
+      if (
+        requiredNativeConfidence.length > 0 &&
+        target.capability?.nativeChoiceConfidence !== true
+      ) {
         return {
           ok: false as const,
           compiled: null,
@@ -224,7 +239,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       });
     });
     for (const c of compiled)
-      if (!c.ok && (c.error.type !== "invalid_definition" || !policy.skipUnsupported)) return fail(c.error);
+      if (!c.ok && (c.error.type !== "invalid_definition" || !policy.skipUnsupported))
+        return fail(c.error);
     return {
       ok: true as const,
       def,
@@ -276,7 +292,12 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       ? previous
       : { reserved: step.cost.reservedAfter, unknown: step.cost.unknownAfter };
 
-  function planStep(p: Prepared, index: number, state: ExposureStateV2, budgetFallback: boolean): PlanStep {
+  function planStep(
+    p: Prepared,
+    index: number,
+    state: ExposureStateV2,
+    budgetFallback: boolean,
+  ): PlanStep {
     const tier = p.def.tiers[index]!,
       compiled = p.compiled[index]!;
     const target = p.policy.targets.find((t) => t.tierId === tier.id)!;
@@ -317,7 +338,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     function path(tierId: string, state: ExposureStateV2, seen: ReadonlySet<string>): PlanStep[] {
       const index = indices.get(tierId)!;
       const visited = new Set(seen).add(tierId);
-      const nextBudget = budgetTarget !== undefined && !visited.has(budgetTarget) ? budgetTarget : undefined;
+      const nextBudget =
+        budgetTarget !== undefined && !visited.has(budgetTarget) ? budgetTarget : undefined;
       const tier = p.def.tiers[index]!;
       let step = planStep(p, index, state, nextBudget !== undefined);
       if (typeof adapterFor(tier.provider)?.sendCompiled !== "function")
@@ -342,7 +364,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     return path(primary, initialExposure, new Set());
   }
 
-  const core = async <I,>(
+  const core = async <I>(
     definition: DefinitionV2<I>,
     input: I,
     policyIn: RoutingPolicy,
@@ -350,7 +372,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     requiredNativeConfidence: readonly string[] = [],
     observe?: ObserveDecision,
   ): Promise<DecisionResult> => {
-    const deadlineMs = opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
+    const deadlineMs =
+      opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
     const attempts: AttemptV2[] = [],
       requestIds: Record<string, string> = {};
     function recordAttempt(attempt: AttemptV2, index: number, skipped = false): void {
@@ -358,7 +381,9 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       observe?.(skipped ? "urim.skip" : "urim.attempt", {
         "urim.tier.index": index,
         "urim.attempt.outcome":
-          skipped || attempt.error === undefined ? attempt.outcome : telemetryErrorCode(attempt.error.type),
+          skipped || attempt.error === undefined
+            ? attempt.outcome
+            : telemetryErrorCode(attempt.error.type),
         "urim.attempt.adapter_entered": attempt.timing?.dispatchStarted ?? false,
       });
     }
@@ -384,7 +409,10 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     )
       return fail({ type: "invalid_input", message: "deadlineMs must be finite and positive" });
     if (!allowedDeadline(deadlineMs))
-      return fail({ type: "lock_violation", message: "per-call deadline cannot widen the pinned default" });
+      return fail({
+        type: "lock_violation",
+        message: "per-call deadline cannot widen the pinned default",
+      });
     const preparation = prepare(definition, input, policyIn, requiredNativeConfidence);
     if (!preparation.ok) return fail(preparation.error);
     const { def, policy, contractHash, compiled, emitted } = preparation;
@@ -470,7 +498,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       let remaining =
         deadlineMs === undefined ? undefined : spent ? 0 : Math.max(0, deadlineMs - (t0 - started));
       const allocation = target.timeoutMs;
-      let allocationBinds = allocation !== undefined && (remaining === undefined || allocation < remaining);
+      let allocationBinds =
+        allocation !== undefined && (remaining === undefined || allocation < remaining);
       let effective = allocationBinds ? allocation : remaining;
       let dispatchStarted = false,
         blockedByTotal = false;
@@ -526,13 +555,17 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
                 tier: tier.id,
               });
             }
-            if (!pins()) throw new UrimError("lock_violation", "execution pins changed before adapter entry");
+            if (!pins())
+              throw new UrimError("lock_violation", "execution pins changed before adapter entry");
             dispatchStarted = true;
             if (policy.cost !== undefined && quote !== undefined) {
               const cost = costTraceV2(policy.cost, quote, before, true);
               exposure = { reserved: cost.reservedAfter, unknown: cost.unknownAfter };
             }
-            return adapter.sendCompiled(c.compiled, credentialOverride ? { ...io, credentialOverride } : io);
+            return adapter.sendCompiled(
+              c.compiled,
+              credentialOverride ? { ...io, credentialOverride } : io,
+            );
           },
         },
         tier,
@@ -558,7 +591,9 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       if (!cancelled() && !pins())
         sent = {
           ok: false,
-          error: new UrimError("lock_violation", "execution pins changed during send", { tier: tier.id }),
+          error: new UrimError("lock_violation", "execution pins changed during send", {
+            tier: tier.id,
+          }),
         };
       const unavailableSentinel =
         Object.hasOwn(DESCRIPTORS, tier.provider) &&
@@ -586,7 +621,9 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         cloudflareClefRest,
         microsoftDecisions,
       };
-      let decoded = sent.ok ? decodeReplyV2(c.compiled.request, tier, sent.reply, decodeOptions) : null;
+      let decoded = sent.ok
+        ? decodeReplyV2(c.compiled.request, tier, sent.reply, decodeOptions)
+        : null;
       if (decoded?.ok && requiredNativeConfidence.length > 0) {
         const outcomes = decoded.projection.outcomes;
         const missing = requiredNativeConfidence.find(
@@ -625,7 +662,13 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
           policyRejectedIds: quality.rejectedIds,
         });
       const error =
-        decoded === null ? (sent.ok ? null : asData(sent.error)) : decoded.ok ? null : decoded.error;
+        decoded === null
+          ? sent.ok
+            ? null
+            : asData(sent.error)
+          : decoded.ok
+            ? null
+            : decoded.error;
       const rid = decoded?.requestId ?? (sent.ok ? undefined : sent.error.requestId);
       if (rid !== undefined && rid !== null) requestIds[tier.id] = rid;
       recordAttempt(
@@ -710,7 +753,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     }
     return result;
   };
-  const decideAndSettle = async <I,>(
+  const decideAndSettle = async <I>(
     def: DefinitionV2<I>,
     input: I,
     policy: RoutingPolicy,
@@ -729,7 +772,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       opts: Pick<DecideOptionsV2, "deadlineMs" | "routingContext"> = {},
       requiredNativeConfidence: readonly string[] = [],
     ): ExecutionPlan {
-      const deadlineMs = opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
+      const deadlineMs =
+        opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
       if (
         deadlineMs !== undefined &&
         !(typeof deadlineMs === "number" && Number.isFinite(deadlineMs) && deadlineMs > 0)
@@ -741,7 +785,10 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       if (!allowedDeadline(deadlineMs))
         return {
           ok: false,
-          error: { type: "lock_violation", message: "per-call deadline cannot widen the pinned default" },
+          error: {
+            type: "lock_violation",
+            message: "per-call deadline cannot widen the pinned default",
+          },
         };
       const p = prepare(definition, input, policyIn, requiredNativeConfidence);
       if (!p.ok) return p;
@@ -756,7 +803,9 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         primary = route?.trace.primaryTierId;
       const contextual = selection !== undefined && primary != null;
       const steps = contextual ? contextualPlan(p, selection, primary) : staticPlan(p);
-      const assumption = contextual ? "conditional_on_attempt_failure" : "all_reached_attempts_fall_back";
+      const assumption = contextual
+        ? "conditional_on_attempt_failure"
+        : "all_reached_attempts_fall_back";
       return deepFreeze({
         ok: true,
         contract: p.def.contract,

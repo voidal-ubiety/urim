@@ -4,8 +4,10 @@ Define a decision with yes/no, choice, or ordinal questions. Urim selects a tier
 
 Node.js 23.6 or later.
 
+The version below is the alpha.2 release candidate.
+
 ```sh
-npm install @voidal-ubiety/urim@0.1.0-alpha.1
+npm install @voidal-ubiety/urim@0.1.0-alpha.2
 ```
 
 ## First decision
@@ -43,6 +45,25 @@ Set credentials when you create the client. An explicit provider credential over
 
 The main entry point is `@voidal-ubiety/urim`. Optional adapters are in `@voidal-ubiety/urim/adapters` and optional Zod support is in `@voidal-ubiety/urim/zod`.
 
-Run `npx urim --help` for the `providers` command, which generates constants from a registry JSON file. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
+Run `npx --package=@voidal-ubiety/urim -- urim --help` to list the commands in your installation. Builds with the comparison CLI and manual also support `urim eval compare --help` and `urim man`. Read the [CLI manual](CLI.md) for options and examples. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
 
 See [OpenTelemetry tracing](https://github.com/voidal-ubiety/urim/blob/main/packages/TELEMETRY.md) for the optional client integration.
+
+### Native image input (alpha.2 candidate)
+
+To inspect a PNG or JPEG, declare the top-level field of the prepared input that contains its data URL.
+Use the same option on a development DecisionFlow. This example reuses your decision and its
+input schema, which must accept the photo field.
+
+```ts
+const inspection = defineDecision({ ...decision, imageField: "photo" });
+const photo = "data:image/png;base64," + pngBytes.toString("base64"); // Node Buffer
+const result = await client.decide(inspection, { text: "Inspect the kit", photo });
+```
+
+Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`.
+For JPEG bytes, use the prefix `data:image/jpeg;base64,`. For Jev, configure the
+[image feature header](../contracts/poc-1/README.md#jev-image-input) on the target and its capability profile.
+The SDK sends the image in the provider's native request and preserves the remaining state.
+Unsupported targets follow the client's existing unsupported-target policy. A missing or
+malformed image returns an input error before sending. External image URLs are unsupported.

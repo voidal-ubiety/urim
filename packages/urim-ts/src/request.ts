@@ -4,6 +4,8 @@ import type { DefinitionV2 } from "./decision-definition.ts";
 import { defineDecisionV2 } from "./decision-definition.ts";
 import type { CapabilityProfile, CompileResultV2, ErrorV2, RequestV2 } from "./decision-types.ts";
 import {
+  nativeImageBinding,
+  jevImageHeader,
   DESCRIPTORS,
   MICROSOFT_DECISIONS_PATH,
   isCloudflareClefScope,
@@ -30,7 +32,14 @@ function safeURL(value: unknown): value is string {
   if (typeof value !== "string" || /[\s\\]/.test(value)) return false;
   try {
     const u = new URL(value);
-    return u.protocol === "https:" && u.port !== "0" && !u.username && !u.password && !u.search && !u.hash;
+    return (
+      u.protocol === "https:" &&
+      u.port !== "0" &&
+      !u.username &&
+      !u.password &&
+      !u.search &&
+      !u.hash
+    );
   } catch {
     return false;
   }
@@ -43,7 +52,9 @@ function headers(value: unknown): Record<string, string> | null {
     const k = key.toLowerCase();
     if (
       !/^[a-z0-9][a-z0-9_-]*$/.test(k) ||
-      /authorization|cookie|token|secret|credential|api[-_]?key|content-type|host|content-length/.test(k) ||
+      /authorization|cookie|token|secret|credential|api[-_]?key|content-type|host|content-length/.test(
+        k,
+      ) ||
       names.has(k) ||
       typeof v !== "string" ||
       !/^[\x20-\x7e]*$/.test(v)
@@ -77,13 +88,17 @@ function profileOK(v: unknown): v is CapabilityProfile {
   return (
     keys.every((k) => Object.hasOwn(v, k)) &&
     Object.keys(v).every((k) => keys.includes(k) || k === "nativeChoiceConfidence") &&
-    (v["nativeChoiceConfidence"] === undefined || typeof v["nativeChoiceConfidence"] === "boolean") &&
-    ["id", "revision", "provider", "model"].every((k) => typeof v[k] === "string" && v[k].length > 0) &&
+    (v["nativeChoiceConfidence"] === undefined ||
+      typeof v["nativeChoiceConfidence"] === "boolean") &&
+    ["id", "revision", "provider", "model"].every(
+      (k) => typeof v[k] === "string" && v[k].length > 0,
+    ) &&
     v["profile"] === CapabilityProfileVersion.Poc1 &&
     v["adapterRevision"] === RequestAdapterRevision.Request1 &&
     oneOfV2(v["family"], ["systemone", "decisions"]) &&
     safeURL(v["endpoint"]) &&
-    (v["apiVersion"] === null || (typeof v["apiVersion"] === "string" && v["apiVersion"].length > 0)) &&
+    (v["apiVersion"] === null ||
+      (typeof v["apiVersion"] === "string" && v["apiVersion"].length > 0)) &&
     headers(v["featureHeaders"]) !== null &&
     oneOfV2(v["support"], ["supported", "unsupported", "unknown"]) &&
     Array.isArray(v["questionKinds"]) &&
@@ -138,7 +153,8 @@ function geminiChoiceId(id: string): boolean {
 
 // Foundry examples use both image:name and bracketed keys such as [photo].
 function hasFoundryImageReference(value: unknown): boolean {
-  if (typeof value === "string") return /(?:^|[^A-Za-z0-9_])image:\S|\[[A-Za-z0-9_.-]+\]/.test(value);
+  if (typeof value === "string")
+    return /(?:^|[^A-Za-z0-9_])image:\S|\[[A-Za-z0-9_.-]+\]/.test(value);
   if (Array.isArray(value)) return value.some(hasFoundryImageReference);
   return isRecord(value) && Object.values(value).some(hasFoundryImageReference);
 }
@@ -147,7 +163,8 @@ function hasFoundryQuestionImageReference(question: Question): boolean {
   if (hasFoundryImageReference(question.instructions)) return true;
   if (question.kind === "binary") {
     return (
-      hasFoundryImageReference(question.criteria?.yes) || hasFoundryImageReference(question.criteria?.no)
+      hasFoundryImageReference(question.criteria?.yes) ||
+      hasFoundryImageReference(question.criteria?.no)
     );
   }
   const options = question.kind === "choice" ? question.options : question.levels;
@@ -177,10 +194,12 @@ export function compileRequestV2<I>(
     return fail("invalid_definition", "invalid ordered definition", "definition");
   }
   const tier = def.tiers.find((t) => t.id === tierId);
-  if (tier === undefined) return fail("invalid_definition", "selected tier is not in the definition", "tier");
+  if (tier === undefined)
+    return fail("invalid_definition", "selected tier is not in the definition", "tier");
   const qpath = `questions.${def.questions[0]!.id}`;
   const p = opts?.capability;
-  if (!profileOK(p)) return fail("invalid_definition", "missing or invalid scoped capability profile", qpath);
+  if (!profileOK(p))
+    return fail("invalid_definition", "missing or invalid scoped capability profile", qpath);
   const profile = structuredClone(p);
   const acceptance = opts.acceptance === undefined ? "strict" : opts.acceptance;
   const captureRaw = opts.captureRaw === undefined ? false : opts.captureRaw;
@@ -229,7 +248,11 @@ export function compileRequestV2<I>(
     const kind = q.kind === "binary" ? "noul" : q.kind === "ordinal" ? "score" : "choice";
     const path = `questions.${q.id}`;
     if (microsoft && hasFoundryQuestionImageReference(q)) {
-      return fail("invalid_definition", "Microsoft Foundry text scope cannot reference image assets", path);
+      return fail(
+        "invalid_definition",
+        "Microsoft Foundry text scope cannot reference image assets",
+        path,
+      );
     }
     if (cloudflare && (q.id.length > 100 || /[^A-Za-z0-9_.-]/.test(q.id) || !q.instructions)) {
       return fail(
@@ -247,7 +270,11 @@ export function compileRequestV2<I>(
     if (gemini && q.kind === "choice" && q.options.some((o) => !geminiChoiceId(o.id)))
       return fail("invalid_definition", "invalid Gemini Decisions choice option ID", path);
     if (gemini && q.kind === "ordinal" && q.levels.some((o) => !o.description))
-      return fail("invalid_definition", "Gemini Decisions levels require nonempty descriptions", path);
+      return fail(
+        "invalid_definition",
+        "Gemini Decisions levels require nonempty descriptions",
+        path,
+      );
     if (!profile.questionKinds.includes(q.kind) || !tier.questionTypes.includes(kind))
       return fail("invalid_definition", "question kind unsupported in selected scope", path);
     if (q.kind !== "binary") {
@@ -275,13 +302,58 @@ export function compileRequestV2<I>(
   const issue = requestIssueV2(candidate);
   if (issue !== null) return fail(issue.type, issue.message, "request");
   const request = structuredClone(candidate) as RequestV2;
+  const field = def.imageField;
+  const binding = nativeImageBinding(tier.provider, model);
+  const remaining = { ...request.state };
+  let format: "png" | "jpeg" = "png";
+  let image = "";
+  let data = "";
+  if (field !== undefined) {
+    if (!binding)
+      return fail("invalid_definition", "target has no supported image binding", "imageField");
+    if (binding === "asset" && actualHeaders[jevImageHeader] !== "true")
+      return fail(
+        "invalid_definition",
+        "image binding requires the reviewed feature header to be true",
+        "featureHeaders",
+      );
+    const value = Object.hasOwn(remaining, field) ? remaining[field] : null;
+    if (
+      typeof value !== "string" ||
+      !(value.startsWith("data:image/png;base64,") || value.startsWith("data:image/jpeg;base64,"))
+    )
+      return fail("invalid_input", "expected a base64 PNG or JPEG data URL", field);
+    image = value;
+    format = value.startsWith("data:image/png;") ? "png" : "jpeg";
+    data = image.slice(image.indexOf(",") + 1);
+    const bytes = Buffer.from(data, "base64");
+    const signature = format === "png" ? "89504e470d0a1a0a" : "ffd8ff";
+    if (
+      bytes.toString("base64") !== data ||
+      bytes.subarray(0, signature.length / 2).toString("hex") !== signature
+    )
+      return fail(
+        "invalid_input",
+        "invalid image encoding or signature for the declared format",
+        field,
+      );
+    delete remaining[field];
+  }
   if (microsoft && hasFoundryImageReference(request.state)) {
-    return fail("invalid_input", "Microsoft Foundry text scope cannot reference image assets", "state");
+    return fail(
+      "invalid_input",
+      "Microsoft Foundry text scope cannot reference image assets",
+      "state",
+    );
   }
   if (request.family === "decisions") {
-    const size = stateSize(request.state);
+    const size = stateSize(remaining);
     if (size.depth > 32 || size.values > 10_000 || size.bytes > 262_144)
-      return fail("invalid_input", "input_json exceeds depth/value/compact UTF-8 byte bounds", "state");
+      return fail(
+        "invalid_input",
+        "input_json exceeds depth/value/compact UTF-8 byte bounds",
+        "state",
+      );
     if (
       request.questions.some(
         (q) =>
@@ -293,7 +365,11 @@ export function compileRequestV2<I>(
             )),
       )
     )
-      return fail("invalid_definition", "question text exceeds scoped endpoint bounds", "questions");
+      return fail(
+        "invalid_definition",
+        "question text exceeds scoped endpoint bounds",
+        "questions",
+      );
   }
   const path = microsoft
     ? MICROSOFT_DECISIONS_PATH
@@ -349,13 +425,49 @@ export function compileRequestV2<I>(
                 : { levels: q.levels.map((o) => ({ label: o.id, description: o.description })) }),
           })),
         };
-  const wireBody = gemini
+  let wireBody: unknown = gemini
     ? {
         model,
         input: canonicalize(request.state),
         questions: body.questions,
       }
     : body;
+  if (field !== undefined) {
+    if (binding === "asset") {
+      const id = "c742bb58-79fb-42bb-8195-e5d55f97b458";
+      wireBody = {
+        ...body,
+        state: { ...remaining, [field]: id },
+        assets: {
+          [id]: {
+            type: "image",
+            format,
+            data_base64: data,
+          },
+        },
+      };
+    } else if (binding === "images") {
+      wireBody = {
+        ...body,
+        state: remaining,
+        images: [image],
+      };
+    } else {
+      wireBody = {
+        ...body,
+        input: [
+          {
+            type: "message",
+            role: "user",
+            content: [
+              { type: "input_text", text: canonicalize(remaining) },
+              { type: "input_image", image_url: image },
+            ],
+          },
+        ],
+      };
+    }
+  }
   return deepFreeze({
     ok: true,
     error: null,

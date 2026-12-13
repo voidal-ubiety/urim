@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# Run after editing the canonical CLI.md. Pandoc is a maintainer-only tool.
+set -eu
+cd "$(dirname "$0")/../packages"
+mkdir -p urim-ts/man urim-py/man
+cp urim-ts/CLI.md urim-py/src/urim/CLI.md
+sed '1,2d' urim-ts/CLI.md | pandoc --shift-heading-level-by=-1 -f markdown -t man -s -M 'title=URIM' -M 'section=1' -M 'header=Urim CLI' \
+  -M 'footer=Urim' -o urim-ts/man/urim.1
+cp urim-ts/man/urim.1 urim-py/man/urim.1

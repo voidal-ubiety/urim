@@ -90,12 +90,20 @@ export function captureExecutionV2<I>(
     (bindings.hooks !== undefined &&
       (!Array.isArray(bindings.hooks) ||
         new Set(bindings.hooks).size !== bindings.hooks.length ||
-        bindings.hooks.some((k) => !["onSettled", "onHookError", "clock", "transport"].includes(k)))) ||
-    Object.keys(bindings).some((k) => !["adapters", "hookIds", "hooks", "deadlineMs"].includes(k)) ||
-    bindings.adapters.some((a) => Object.keys(a).some((k) => !["provider", "revision"].includes(k))) ||
+        bindings.hooks.some(
+          (k) => !["onSettled", "onHookError", "clock", "transport"].includes(k),
+        ))) ||
+    Object.keys(bindings).some(
+      (k) => !["adapters", "hookIds", "hooks", "deadlineMs"].includes(k),
+    ) ||
+    bindings.adapters.some((a) =>
+      Object.keys(a).some((k) => !["provider", "revision"].includes(k)),
+    ) ||
     (bindings.hookIds !== undefined &&
       (!record(bindings.hookIds) ||
-        Object.keys(bindings.hookIds).some((k) => !hookKeys.includes(k as (typeof hookKeys)[number]))))
+        Object.keys(bindings.hookIds).some(
+          (k) => !hookKeys.includes(k as (typeof hookKeys)[number]),
+        )))
   )
     bad("invalid execution bindings");
   const required: readonly string[] = [
@@ -118,12 +126,16 @@ export function captureExecutionV2<I>(
     parse: (value) => ({ ok: true, value }),
     toJSONSchema: () => schema,
   };
+  const imageBinding = def.imageField === undefined ? {} : { imageField: def.imageField };
   const probe = defineDecisionV2({
     contract: def.contract,
     tiers: def.tiers,
     questions: def.questions,
     input: identity,
+    ...imageBinding,
   });
+  const probeState =
+    def.imageField === undefined ? {} : { [def.imageField]: "data:image/png;base64,iVBORw0KGgo=" };
   const pins = def.tiers.map((t) => {
     const descriptorHash = descriptorHashFor(t);
     const adapter =
@@ -141,16 +153,11 @@ export function captureExecutionV2<I>(
   const targets = def.tiers.map((t) => {
     const target = policy.targets.find((x) => x.tierId === t.id)!;
     const { tierId: _id, quality: _quality, timeoutMs: _timeout, ...options } = target;
-    const c = compileRequestV2(
-      probe,
-      t.id,
-      {},
-      {
-        ...options,
-        acceptance: policy.acceptance ?? "strict",
-        captureRaw: policy.captureRaw ?? false,
-      },
-    );
+    const c = compileRequestV2(probe, t.id, probeState, {
+      ...options,
+      acceptance: policy.acceptance ?? "strict",
+      captureRaw: policy.captureRaw ?? false,
+    });
     if (!c.ok && !policy.skipUnsupported)
       throw new UrimError(c.error.type as "invalid_definition", c.error.message);
     return {
@@ -168,6 +175,7 @@ export function captureExecutionV2<I>(
     urimContract: 2,
     profile: "urim/poc-1",
     contract: def.contract,
+    ...imageBinding,
     input: schema,
     tiers: def.tiers,
     questions: def.questions,
@@ -177,7 +185,8 @@ export function captureExecutionV2<I>(
       skipUnsupported: policy.skipUnsupported ?? false,
       acceptance: policy.acceptance ?? "strict",
       captureRaw: policy.captureRaw ?? false,
-      cost: policy.cost === undefined ? null : { ...policy.cost, prices: policy.cost.prices ?? null },
+      cost:
+        policy.cost === undefined ? null : { ...policy.cost, prices: policy.cost.prices ?? null },
       ...(policy.selection === undefined ? {} : { selection: policy.selection }),
     },
     behaviors: BEHAVIORS_V2,
@@ -254,6 +263,7 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
         "bindings",
         "pins",
         "limitations",
+        ...(Object.hasOwn(d, "imageField") ? ["imageField"] : []),
       ]) ||
       d["urimContract"] !== 2 ||
       d["profile"] !== "urim/poc-1" ||
@@ -274,7 +284,11 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
       !b["hooks"]["input"].trim() ||
       Object.values(b["hooks"]).some((v) => v !== null && (typeof v !== "string" || !v.trim())) ||
       (b["deadlineMs"] !== null &&
-        !(typeof b["deadlineMs"] === "number" && Number.isFinite(b["deadlineMs"]) && b["deadlineMs"] > 0))
+        !(
+          typeof b["deadlineMs"] === "number" &&
+          Number.isFinite(b["deadlineMs"]) &&
+          b["deadlineMs"] > 0
+        ))
     )
       bad("invalid execution bindings");
     const identity: SchemaAdapter<unknown> = {
@@ -283,6 +297,7 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
     };
     const def = defineDecisionV2({
       contract: c["id"],
+      ...(Object.hasOwn(d, "imageField") ? { imageField: d["imageField"] as string } : {}),
       tiers: d["tiers"] as DefinitionV2["tiers"],
       questions: d["questions"] as DefinitionV2["questions"],
       input: identity,
@@ -305,7 +320,8 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
     const p = d["policy"];
     const policyKeys = ["targets", "on", "skipUnsupported", "acceptance", "captureRaw", "cost"];
     if (record(p) && Object.hasOwn(p, "selection")) policyKeys.push("selection");
-    if (!record(p) || !keys(p, policyKeys) || !Array.isArray(p["targets"])) bad("invalid execution policy");
+    if (!record(p) || !keys(p, policyKeys) || !Array.isArray(p["targets"]))
+      bad("invalid execution policy");
     const restored = {
       ...p,
       ...(p["cost"] === null ? {} : { cost: p["cost"] }),
@@ -363,7 +379,8 @@ export function pinsCurrentV2(
   adapters: RuntimeBindingsV2["adapters"],
 ): boolean {
   const pins = def.tiers.map((t) => {
-    const a = adapters.find((a) => a.provider === t.provider) ?? adapters.find((a) => a.provider === "*");
+    const a =
+      adapters.find((a) => a.provider === t.provider) ?? adapters.find((a) => a.provider === "*");
     return {
       tierId: t.id,
       descriptorHash: descriptorHashFor(t),

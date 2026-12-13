@@ -115,6 +115,7 @@ class UrimClient:
             input=definition.input,
             questions=definition.questions,
             prepare=definition.prepare,
+            image_field=definition.image_field,
         )
 
     def emit(self, definition: DefinitionV2 | OrderedDefinition) -> EmittedV2:
