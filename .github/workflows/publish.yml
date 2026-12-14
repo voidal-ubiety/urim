@@ -1,20 +1,45 @@
-# Local only, and NOT enabled for a first publish: each registry's first publish is a manual
-# one by David. This workflow is for later releases via trusted publishing
-# (OIDC, no long-lived tokens) once each package exists and its trusted publisher is set.
-# A new npm trusted-publisher config expires unless its first publish succeeds within 2 days, and configs
-# created after 2026-09-03 allow only `npm stage publish` unless "npm publish" is ticked as an allowed action
-# (https://docs.npmjs.com/trusted-publishers). JSR is not in 0.0.1.
 name: publish
 on:
+  # Alpha 2 uses the reviewed tarball attached to the 0.1.0-alpha.2 prerelease.
+  # Dispatch this workflow on main once that asset is available.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
       # The evaluation alpha uses the exact distributions approved at review.
       - "!v0.1.0-alpha.1"
       - "!v0.1.0a1"
+      - "!v0.1.0-alpha.2"
+      - "!v0.1.0a2"
 permissions: {}
 jobs:
+  npm-alpha2:
+    name: Publish reviewed npm alpha 2
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'voidal-ubiety/urim'
+    runs-on: ubuntu-24.04
+    environment: release
+    concurrency: npm-alpha2
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARCHIVE: voidal-ubiety-urim-0.1.0-alpha.2.tgz
+      SHA256: e74642cfa4edbcb67cf621bfd742ed6907e5cb850ae41606a971b6702d53d4f6
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Download and verify the reviewed tarball
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$ARCHIVE" "https://github.com/voidal-ubiety/urim/releases/download/0.1.0-alpha.2/$ARCHIVE"
+          printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum -c -
+      - name: Publish with npm trusted publishing
+        run: npm publish "./$ARCHIVE" --registry=https://registry.npmjs.org --access public --tag alpha --provenance --ignore-scripts
+
   npm:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -38,7 +63,7 @@ jobs:
   # (pending) trusted publisher on pypi.org for owner voidal-ubiety, repo urim, workflow publish.yml,
   # environment release. https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/
   pypi-build:
-    if: vars.PUBLISH_PYPI == 'true'
+    if: github.event_name == 'push' && vars.PUBLISH_PYPI == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
