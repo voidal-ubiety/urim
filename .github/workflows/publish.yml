@@ -1,7 +1,8 @@
 name: publish
 on:
   # Alpha 2 uses the reviewed tarball attached to the 0.1.0-alpha.2 prerelease.
-  # Dispatch this workflow on main once that asset is available.
+  # Tag the merged workflow commit v0.1.0-alpha.2, then dispatch on that tag.
+  # The release environment accepts v* tags and requires maintainer approval.
   workflow_dispatch:
   push:
     tags:
@@ -15,7 +16,7 @@ permissions: {}
 jobs:
   npm-alpha2:
     name: Publish reviewed npm alpha 2
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'voidal-ubiety/urim'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/v0.1.0-alpha.2' && github.repository == 'voidal-ubiety/urim'
     runs-on: ubuntu-24.04
     environment: release
     concurrency: npm-alpha2
