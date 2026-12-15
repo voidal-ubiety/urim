@@ -1,6 +1,6 @@
 name: publish
 on:
-  # The prerelease asset and the manual dispatch use the same v0.1.0-alpha.2 tag.
+  # The replacement alpha.2 archive and its manual dispatch share a fresh protected tag.
   # The release environment accepts v* tags and requires maintainer approval.
   workflow_dispatch:
   push:
@@ -10,12 +10,13 @@ on:
       - "!v0.1.0-alpha.1"
       - "!v0.1.0a1"
       - "!v0.1.0-alpha.2"
+      - "!v0.1.0-alpha.2-r1"
       - "!v0.1.0a2"
 permissions: {}
 jobs:
   npm-alpha2:
     name: Publish reviewed npm alpha 2
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/v0.1.0-alpha.2' && github.repository == 'voidal-ubiety/urim'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/v0.1.0-alpha.2-r1' && github.repository == 'voidal-ubiety/urim'
     runs-on: ubuntu-24.04
     environment: release
     concurrency: npm-alpha2
