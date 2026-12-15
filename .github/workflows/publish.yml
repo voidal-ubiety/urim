@@ -36,6 +36,8 @@ jobs:
             --output "$ARCHIVE" "https://github.com/voidal-ubiety/urim/releases/download/$GITHUB_REF_NAME/$ARCHIVE"
           printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum -c -
       - name: Publish with npm trusted publishing
+        env:
+          NPM_CONFIG_LOGLEVEL: verbose
         run: npm publish "./$ARCHIVE" --registry=https://registry.npmjs.org --access public --tag alpha --provenance --ignore-scripts
 
   npm:
