@@ -17,8 +17,8 @@ from urim.types import ContractRef, Lock, LockTier, WireReply
 legacy = replace(TRIAGE, tiers=(JEV,), thresholds={})
 
 
-def test_v2_exports():
-    assert callable(getattr(urim, "emit_v2", None))
+def test_policy_client_exports():
+    assert callable(getattr(urim, "emit_execution", None))
     assert callable(getattr(urim, "create_execution_lock", None))
 
 
@@ -53,7 +53,7 @@ async def test_fit_known_pin():
 
 
 def fixture():
-    d = urim.define_decision_v2(
+    d = urim.define_resolved_decision(
         contract="identity@1.0.0",
         tiers=[JEV],
         input=urim.json_schema_adapter({"type": "object"}, lambda v: []),
@@ -122,17 +122,17 @@ def prod(d, p, a, **extra):
         "hook_ids": urim.HookIds(input="fixture/input-1"),
         **extra,
     }
-    lock = urim.create_execution_lock(urim.create_client_v2(**deps).emit(d, p))
-    return urim.create_client_v2(
+    lock = urim.create_execution_lock(urim.create_policy_client(**deps).emit(d, p))
+    return urim.create_policy_client(
         **deps,
         mode="prod",
-        registrations=[urim.RegistrationV2(d, p, lock)],
+        registrations=[urim.PolicyBoundRegistration(d, p, lock)],
     )
 
 
 def test_descriptive_lock_apis_preserve_versioned_parsing_and_identity_validation():
     d, p, adapter = fixture()
-    emitted = urim.create_client_v2(adapters=[adapter], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
+    emitted = urim.create_policy_client(adapters=[adapter], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
     archive = load(SHARED / "identity.vectors.json")
     raw = json.loads(archive["lock"])
     parsed = urim.parse_execution_lock(raw)
@@ -145,13 +145,11 @@ def test_descriptive_lock_apis_preserve_versioned_parsing_and_identity_validatio
         urim.validate_execution_lock.__name__,
     ) == ("ExecutionLock", "ExecutionLock", "parse_execution_lock", "validate_execution_lock")
     assert type(lock) is urim.ExecutionLock
-    assert not hasattr(urim, "LockV2")
-    assert not hasattr(urim.execution_lock, "LockV2")
     assert urim.serialize_execution_lock(lock) == archive["lock"]
     assert lock.contract.hash == emitted.hash
     urim.validate_execution_lock(lock, emitted)
 
-    changed = urim.create_client_v2(adapters=[adapter], hook_ids=urim.HookIds(input="fixture/input-2")).emit(d, p)
+    changed = urim.create_policy_client(adapters=[adapter], hook_ids=urim.HookIds(input="fixture/input-2")).emit(d, p)
     with pytest.raises(urim.UrimError) as error:
         urim.validate_execution_lock(lock, changed)
     assert error.value.type == "lock_violation"
@@ -164,7 +162,7 @@ def test_descriptive_lock_apis_preserve_versioned_parsing_and_identity_validatio
 
 def test_portable_fixture():
     d, p, a = fixture()
-    c = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
+    c = urim.create_policy_client(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
     e = c.emit(d, p)
     expected = load(SHARED / "identity.vectors.json")
     assert e.json == expected["json"]
@@ -181,7 +179,7 @@ def test_old_response_transport_declarations_require_regeneration():
 
     d, p, a = fixture()
     deps = dict(adapters=[http_adapter(FAKE_SYSTEMONE)], hook_ids=urim.HookIds(input="fixture/input-1"))
-    emitted = urim.create_client_v2(**deps).emit(d, p)
+    emitted = urim.create_policy_client(**deps).emit(d, p)
     base = to_json(urim.create_execution_lock(emitted))
     for kind in ("response", "transport"):
         value = json.loads(json.dumps(base))
@@ -194,10 +192,10 @@ def test_old_response_transport_declarations_require_regeneration():
         parsed = urim.parse_execution_lock(value)
         if parsed.ok:
             with pytest.raises(urim.UrimError) as error:
-                urim.create_client_v2(
+                urim.create_policy_client(
                     **deps,
                     mode="prod",
-                    registrations=[urim.RegistrationV2(d, p, parsed.value)],
+                    registrations=[urim.PolicyBoundRegistration(d, p, parsed.value)],
                 )
             assert error.value.type == "lock_violation"
         else:
@@ -212,7 +210,7 @@ VERSION_CASES = load(SHARED.parent / "contracts" / "poc-1" / "lock-versions.json
 @pytest.mark.parametrize("location", ["outer", "inner", "both"])
 def test_portable_numeric_versions(case, location):
     d, p, a = fixture()
-    emitted = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
+    emitted = urim.create_policy_client(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
     expected = urim.serialize_execution_lock(urim.create_execution_lock(emitted))
     value, version = json.loads(expected), json.loads(case["jsonLiteral"])
     if location != "inner":
@@ -249,7 +247,7 @@ def test_pure_and_unbound():
         raise AssertionError("prepare must not run")
 
     a.revision = None
-    e = urim.create_client_v2(adapters=[a]).emit(replace(d, input=Input(), prepare=prepare), p)
+    e = urim.create_policy_client(adapters=[a]).emit(replace(d, input=Input(), prepare=prepare), p)
     assert e.limitations == ("unbound callback: input", "unbound callback: prepare", f"unbound adapter: {JEV.id}")
     with pytest.raises(urim.UrimError, match="unbound"):
         urim.create_execution_lock(e)
@@ -311,7 +309,7 @@ async def test_deadline_narrows():
 
 def test_corrupt_unknown_versions_and_hooks():
     d, p, a = fixture()
-    c = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
+    c = urim.create_policy_client(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
     emitted = c.emit(d, p)
     lock = urim.create_execution_lock(emitted)
 
@@ -337,11 +335,11 @@ def test_corrupt_unknown_versions_and_hooks():
         v["lock"] = version
         assert not urim.parse_execution_lock(v).ok
     with pytest.raises(urim.UrimError):
-        urim.create_client_v2(
+        urim.create_policy_client(
             adapters=[a],
             hook_ids=urim.HookIds(input="other"),
             mode="prod",
-            registrations=[urim.RegistrationV2(d, p, lock)],
+            registrations=[urim.PolicyBoundRegistration(d, p, lock)],
         )
 
 
@@ -349,14 +347,16 @@ def test_closure_limit():
     d, p, a = fixture()
     state = {"value": 1}
     d = replace(d, prepare=lambda v: {"input": v, "state": state["value"]})
-    c = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1", prepare="fixture/prep-1"))
+    c = urim.create_policy_client(
+        adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1", prepare="fixture/prep-1")
+    )
     first = c.emit(d, p)
     state["value"] = 2
     assert c.emit(d, p).hash == first.hash
 
 
 @run
-async def test_v1_fit_changed_and_legacy():
+async def test_factory_fit_changed_and_legacy():
     old = DESCRIPTORS[JEV.provider]
 
     def now():
@@ -394,7 +394,7 @@ async def test_v1_fit_changed_and_legacy():
 
 
 @run
-async def test_v1_pin_after_send():
+async def test_factory_pin_after_send():
     old = DESCRIPTORS[JEV.provider]
     pin = load(SHARED / "identity.vectors.json")
     import json
@@ -428,14 +428,14 @@ async def test_v1_pin_after_send():
 
 def test_policy_identity_changes():
     d, p, a = fixture()
-    c = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
+    c = urim.create_policy_client(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1"))
     first = c.emit(d, p)
     t = p.targets[0]
     for changed in (
         replace(p, on=("timeout",)),
-        replace(p, cost=urim.CostPolicyV2("total_estimated_exposure", 1, "USD")),
+        replace(p, cost=urim.CostPolicy("total_estimated_exposure", 1, "USD")),
         replace(p, targets=(replace(t, timeout_ms=100),)),
-        replace(p, targets=(replace(t, quality=(urim.MetricCutoffV2("10", "binary_margin_v1", 0.5),)),)),
+        replace(p, targets=(replace(t, quality=(urim.MetricCutoff("10", "binary_margin_v1", 0.5),)),)),
         replace(p, targets=(replace(t, capability=replace(t.capability, revision="2")),)),
     ):
         emitted = c.emit(d, changed)
@@ -464,7 +464,7 @@ def test_unknown_registry_names():
             ),
         ),
     )
-    e = urim.create_client_v2(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
+    e = urim.create_policy_client(adapters=[a], hook_ids=urim.HookIds(input="fixture/input-1")).emit(d, p)
     assert e.limitations == (f"unbound descriptor: {tier.id}",)
     with pytest.raises(urim.UrimError):
         urim.create_execution_lock(e)
@@ -536,17 +536,17 @@ async def test_shipped_adapter_registration_and_rotation():
                 on_settled="fixture/settled-1",
             ),
         )
-        emitted = urim.create_client_v2(**deps).emit(d, p)
+        emitted = urim.create_policy_client(**deps).emit(d, p)
         lock = urim.create_execution_lock(emitted)
         assert not any(observed.values()) and "synthetic-credential" not in emitted.json
-        registrations = [urim.RegistrationV2(d, p, lock)]
-        before = urim.create_client_v2(
+        registrations = [urim.PolicyBoundRegistration(d, p, lock)]
+        before = urim.create_policy_client(
             **deps,
             mode="prod",
             registrations=registrations,
         )
         env[FAKE_ENV] = "synthetic-credential-2"
-        after = urim.create_client_v2(
+        after = urim.create_policy_client(
             **deps,
             mode="prod",
             registrations=registrations,
@@ -579,3 +579,10 @@ async def test_pin_change_before_entry():
     r = await client.decide(d, {}, p)
     assert not r.ok and r.error.type == "lock_violation" and not a.calls
     assert not r.attempts[0].timing.dispatch_started
+
+
+def test_reject_fallback_map_even_with_matching_execution_hash():
+    raw = json.loads(load(SHARED / "identity.vectors.json")["lock"])
+    raw["execution"]["policy"]["on"] = {"provider_unavailable": False}
+    raw["contract"]["hash"] = urim.sha256(urim.canonicalize(raw["execution"]))
+    assert not urim.parse_execution_lock(raw).ok

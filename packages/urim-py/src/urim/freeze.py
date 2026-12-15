@@ -1,4 +1,4 @@
-"""C: deep freeze for data we hand out (C18): dict -> read-only mapping view, list -> tuple."""
+"""Snapshot mappings as read-only views and sequences as tuples before returning them."""
 
 from __future__ import annotations
 

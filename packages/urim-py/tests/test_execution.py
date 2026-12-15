@@ -15,7 +15,7 @@ import urim
 from urim import BinaryQuestion, ChoiceQuestion, QuestionOption
 from urim.adapters import http_adapter, openai_decisions
 from urim.boundary import parse_price_table, to_json
-from urim.decision_types import AnsweredV2, CapabilityProfile, ChoiceAnswerV2, ConfidenceV2
+from urim.decision_types import AnsweredQuestion, CapabilityProfile, ChoiceAnswer, DecisionConfidence
 from urim.errors import UrimError
 from urim.types import WireReply
 
@@ -50,7 +50,7 @@ def profile(t):
 
 
 def setup():
-    d = urim.define_decision_v2(
+    d = urim.define_resolved_decision(
         contract="quality@1.0.0",
         tiers=[JEV, OPENAI],
         input=urim.json_schema_adapter({"type": "object"}, lambda v: []),
@@ -68,7 +68,7 @@ def setup():
                 t.id,
                 profile(t),
                 endpoint=profile(t).endpoint,
-                quality=(urim.MetricCutoffV2("flag", "binary_margin_v1", 0.7),),
+                quality=(urim.MetricCutoff("flag", "binary_margin_v1", 0.7),),
             )
             for t in d.tiers
         ),
@@ -105,13 +105,13 @@ def setup():
 
 
 def test_export():
-    assert callable(getattr(urim, "create_client_v2", None))
+    assert callable(getattr(urim, "create_policy_client", None))
 
 
 @run
 async def test_quality_progress():
     d, p, a = setup()
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and len(a.calls) == 2
     assert [a.outcome for a in r.attempts] == ["acceptance_failed", "ok"]
     assert r.attempts[0].projection.outcomes[0].status == "abstained"
@@ -121,7 +121,7 @@ async def test_quality_progress():
 
 
 def client(a, **kwargs):
-    return urim.create_client_v2(adapters=[a], **kwargs)
+    return urim.create_policy_client(adapters=[a], **kwargs)
 
 
 @pytest.mark.parametrize("cutoff", [None, 0, 0.2])
@@ -166,10 +166,14 @@ async def test_exhausted_and_no_quality_policy():
 
 
 def test_missing_metric():
-    os = (AnsweredV2("c", "answered", ChoiceAnswerV2("choice", "a", "a", ConfidenceV2(None, None, None, 0), None)),)
-    ids, checks = urim.evaluate_quality_v2(os, (urim.MetricCutoffV2("c", "native_confidence", 0),))
+    os = (
+        AnsweredQuestion(
+            "c", "answered", ChoiceAnswer("choice", "a", "a", DecisionConfidence(None, None, None, 0), None)
+        ),
+    )
+    ids, checks = urim.evaluate_quality(os, (urim.MetricCutoff("c", "native_confidence", 0),))
     assert ids == ("c",) and checks[0].value is None
-    ids, checks = urim.evaluate_quality_v2(os, (urim.MetricCutoffV2("c", "native_confidence", None),))
+    ids, checks = urim.evaluate_quality(os, (urim.MetricCutoff("c", "native_confidence", None),))
     assert not ids and checks[0].passes
 
 
@@ -383,7 +387,7 @@ async def test_real_adapter_compiled_headers_and_fault_fallback():
     d = replace(d, tiers=(t, OPENAI))
     targets = []
     for tier in d.tiers:
-        cap = replace(profile(tier), api_version="synthetic-v2", feature_headers={"x-feature-mode": "synthetic"})
+        cap = replace(profile(tier), api_version="synthetic-preview", feature_headers={"x-feature-mode": "synthetic"})
         targets.append(
             urim.RoutingTarget(
                 tier.id,
@@ -437,7 +441,7 @@ async def test_real_adapter_compiled_headers_and_fault_fallback():
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
-        r = await urim.create_client_v2(
+        r = await urim.create_policy_client(
             adapters=[http_adapter(FAKE_SYSTEMONE), openai_decisions()],
             env={FAKE_ENV: "synthetic-key", "OPENAI_API_KEY": "synthetic-key"},
             http=http,
@@ -464,7 +468,7 @@ async def test_redirect_disabled_on_shared_http():
         return httpx.Response(307, headers={"location": "https://other.invalid"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
-        r = await urim.create_client_v2(
+        r = await urim.create_policy_client(
             adapters=[openai_decisions()],
             env={"OPENAI_API_KEY": "synthetic-key"},
             http=http,
@@ -486,7 +490,7 @@ async def test_choice_native_confidence():
         ),
     )
     p = replace(
-        p, targets=tuple(replace(t, quality=(urim.MetricCutoffV2("c", "native_confidence", 0.7),)) for t in p.targets)
+        p, targets=tuple(replace(t, quality=(urim.MetricCutoff("c", "native_confidence", 0.7),)) for t in p.targets)
     )
 
     async def send(c, io):
@@ -587,7 +591,7 @@ async def test_urim_client_settles_once_after_each_result(scenario, expected_err
 async def _credential_client(stack, entry, expected, *, fallback=False, **options):
     d, policy, _ = setup()
     tiers = d.tiers if fallback else d.tiers[:1]
-    definition = urim.define_decision_v2(
+    definition = urim.define_resolved_decision(
         contract=d.contract,
         input=d.input,
         tiers=tiers,
@@ -639,7 +643,7 @@ async def _credential_client(stack, entry, expected, *, fallback=False, **option
     if entry == "constructor":
         client = urim.UrimClient(routing=routing, **deps)
         return sends, lambda: client.decide(definition, {}), lambda: client.emit(definition)
-    client = urim.create_client_v2(**deps)
+    client = urim.create_policy_client(**deps)
     return sends, lambda: client.decide(definition, {}, routing), lambda: client.emit(definition, routing)
 
 
@@ -974,7 +978,7 @@ async def test_declarative_routing_preserves_uri55_plans_dispatch_and_locks(monk
             assert (result.error.type if result.error else None) == case["error"]
             if result.ok:
                 outcome = result.envelope.outcomes[0]
-                assert isinstance(outcome, AnsweredV2) and isinstance(outcome.answer, ChoiceAnswerV2)
+                assert isinstance(outcome, AnsweredQuestion) and isinstance(outcome.answer, ChoiceAnswer)
                 assert outcome.answer.selected_option_id == "billing"
                 assert urim.read_decision_envelope(to_json(result.envelope))[0]
                 fallback = result.envelope.fallback
@@ -1040,7 +1044,7 @@ async def test_default_deadline_includes_preparation_before_dispatch(stage):
             "entries": {t.id: {"perCall": 0.06, "currency": "USD"} for t in d.tiers},
         }
     )
-    p = replace(p, on=("timeout",), cost=urim.CostPolicyV2("total_estimated_exposure", 1, "USD", prices))
+    p = replace(p, on=("timeout",), cost=urim.CostPolicy("total_estimated_exposure", 1, "USD", prices))
     r = await client(a, deadline_ms=5, now=lambda: clock).decide(d, {}, p)
     assert r.error.type == "all_tiers_failed" and not a.calls
     assert [x.outcome for x in r.attempts] == ["timeout", "timeout"]
@@ -1082,3 +1086,56 @@ async def test_terminal_error_in_fallback_configuration_stops_before_dispatch():
     result = await client(adapter).decide(d, {}, invalid)
     assert result.error.type == urim.ErrorCode.INVALID_DEFINITION.value
     assert adapter.calls == []
+
+
+@pytest.mark.parametrize("field", ["kind", "extra", "missing", "boolean", "quality"])
+def test_reject_malformed_policy_at_import(field):
+    _, policy, _ = setup()
+    raw = to_json(policy)
+    target = raw["targets"][0]
+    if field == "kind":
+        target["capability"]["questionKinds"] = ["typo"]
+    elif field == "extra":
+        target["capability"]["unknownField"] = "typo"
+    elif field == "missing":
+        del target["capability"]
+    elif field == "boolean":
+        raw["skipUnsupported"] = "false"
+    else:
+        target["quality"][0]["unknown"] = True
+
+    with pytest.raises(UrimError) as caught:
+        urim.RoutingPolicy.from_json(raw)
+    assert caught.value.type == "invalid_definition"
+
+
+@pytest.mark.parametrize("context", [None, {"count": float("inf")}])
+@run
+async def test_static_preflight_matches_decision(context):
+    definition, policy, adapter = setup()
+    settled = []
+    sdk = urim.UrimClient(
+        routing=policy,
+        adapters=[] if context is None else [adapter],
+        on_settled=settled.append,
+    )
+    plan = sdk.explain(definition, {}, routing_context=context)
+    result = await sdk.decide(definition, {}, routing_context=context)
+    await sdk.flush()
+
+    assert result.error.type == ("invalid_definition" if context is None else "invalid_input")
+    assert not plan.ok and plan.error.type == result.error.type
+    assert len(settled) == 1 and not adapter.calls
+
+
+def test_round_trip_default_endpoint_for_cross_port_routing():
+    _, policy, _ = setup()
+    raw = to_json(policy)
+    del raw["targets"][0]["endpoint"]
+    serialized = to_json(urim.RoutingPolicy.from_json(raw))
+    assert serialized["targets"][0]["endpoint"] is None
+    assert urim.RoutingPolicy.from_json(serialized).targets[0].endpoint is None
+
+    serialized["targets"][0]["endpoint"] = False
+    with pytest.raises(UrimError):
+        urim.RoutingPolicy.from_json(serialized)

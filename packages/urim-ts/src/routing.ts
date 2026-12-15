@@ -1,49 +1,67 @@
 /** Shared data policy; no runtime client dependency. */
-import type { DefinitionV2 } from "./decision-definition.ts";
+import type { ResolvedDefinition } from "./decision-definition.ts";
 import type { RoutingPolicy } from "./routing-policy.ts";
-import type { CompileOptionsV2 } from "./request.ts";
-import type { MetricCutoffV2, ErrorV2, JsonV2, RoutingTraceV2 } from "./decision-types.ts";
+import { featureHeaders, validCapability, type CompileOptions } from "./request.ts";
+import type { MetricCutoff, DecisionError, JsonValue, RoutingTrace } from "./decision-types.ts";
 import { isFailureReason, type FailureReason } from "./errors.ts";
-import { jsonV2 } from "./envelope-reader.ts";
-import { validQualityV2 } from "./quality.ts";
-import { validCostPolicyV2 } from "./cost.ts";
-export type RoutingTarget = Omit<CompileOptionsV2, "acceptance" | "captureRaw"> & {
+import { isRecord } from "./camps/shared.ts";
+import { isJsonValue, isUnitInterval } from "./validation.ts";
+import { validQuality } from "./quality.ts";
+import { validCostPolicy } from "./cost.ts";
+export type RoutingTarget = Omit<CompileOptions, "acceptance" | "captureRaw"> & {
   readonly tierId: string;
-  readonly quality?: readonly MetricCutoffV2[];
+  readonly quality?: readonly MetricCutoff[];
   readonly timeoutMs?: number;
 };
-export const validPolicy = (def: DefinitionV2<any>, p: RoutingPolicy): boolean =>
-  jsonV2(p) &&
-  p !== null &&
-  typeof p === "object" &&
-  Object.keys(p).every((k) =>
-    ["targets", "on", "skipUnsupported", "acceptance", "captureRaw", "cost", "selection"].includes(k),
-  ) &&
-  Array.isArray(p.targets) &&
-  p.targets.length === def.tiers.length &&
-  new Set(p.targets.map((t) => t?.tierId)).size === p.targets.length &&
-  p.targets.every(
-    (t) =>
-      t &&
-      typeof t === "object" &&
-      Object.keys(t).every((k) =>
-        ["tierId", "capability", "endpoint", "apiVersion", "featureHeaders", "quality", "timeoutMs"].includes(
-          k,
-        ),
-      ) &&
-      (t.timeoutMs === undefined ||
-        (typeof t.timeoutMs === "number" && Number.isFinite(t.timeoutMs) && t.timeoutMs > 0)) &&
-      def.tiers.some((tier) => tier.id === t.tierId) &&
-      validQualityV2(def.questions, t.quality === undefined ? [] : t.quality),
-  ) &&
-  (p.on === undefined ||
-    (Array.isArray(p.on) && new Set(p.on).size === p.on.length && p.on.every(isFailureReason))) &&
-  (p.selection === undefined ||
-    ((p.on?.length ?? 0) === 0 && validSelection(p.selection, new Set(def.tiers.map((t) => t.id))))) &&
-  (p.cost === undefined || validCostPolicyV2(p.cost)) &&
-  (p.skipUnsupported === undefined || typeof p.skipUnsupported === "boolean") &&
-  (p.captureRaw === undefined || typeof p.captureRaw === "boolean") &&
-  (p.acceptance === undefined || ["strict", "partial"].includes(p.acceptance));
+const policyKeys = new Set(["targets", "on", "skipUnsupported", "acceptance", "captureRaw", "cost", "selection"]);
+const targetKeys = new Set(["tierId", "capability", "endpoint", "apiVersion", "featureHeaders", "quality", "timeoutMs"]);
+
+function validTarget(value: unknown): value is RoutingTarget {
+  if (!isRecord(value) || Object.keys(value).some(key => !targetKeys.has(key))) return false;
+
+  const { tierId, capability, endpoint, apiVersion, featureHeaders: headers, timeoutMs, quality } = value;
+  if (typeof tierId !== "string" || !tierId) return false;
+  if (capability !== null && !validCapability(capability)) return false;
+  if (endpoint != null && typeof endpoint !== "string") return false;
+  if (apiVersion != null && typeof apiVersion !== "string") return false;
+  if (headers !== undefined && featureHeaders(headers) === null) return false;
+  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || timeoutMs <= 0)) return false;
+
+  return quality === undefined || (Array.isArray(quality) && quality.every(rule =>
+    isRecord(rule) &&
+    Object.keys(rule).length === 3 &&
+    typeof rule.questionId === "string" &&
+    (rule.metric === "native_confidence" || rule.metric === "binary_margin_v1") &&
+    (rule.cutoff === null || isUnitInterval(rule.cutoff))
+  ));
+}
+
+export function validRoutingData(value: unknown): value is RoutingPolicy {
+  if (!isRecord(value) || !isJsonValue(value) || Object.keys(value).some(key => !policyKeys.has(key))) return false;
+
+  const { targets, on, selection, skipUnsupported, captureRaw, acceptance, cost } = value;
+  if (!Array.isArray(targets) || !targets.every(validTarget)) return false;
+  const ids = new Set(targets.map(target => target.tierId));
+  if (ids.size !== targets.length) return false;
+  if (on !== undefined && (!Array.isArray(on) || new Set(on).size !== on.length || !on.every(isFailureReason)))
+    return false;
+  if (selection !== undefined && ((on?.length ?? 0) > 0 || !validSelection(selection, ids))) return false;
+
+  return (
+    (cost === undefined || validCostPolicy(cost)) &&
+    (skipUnsupported === undefined || typeof skipUnsupported === "boolean") &&
+    (captureRaw === undefined || typeof captureRaw === "boolean") &&
+    (acceptance === undefined || acceptance === "strict" || acceptance === "partial")
+  );
+}
+
+export function validPolicy(def: ResolvedDefinition, policy: unknown): policy is RoutingPolicy {
+  if (!validRoutingData(policy) || policy.targets.length !== def.tiers.length) return false;
+  const tiers = new Set(def.tiers.map(tier => tier.id));
+  return policy.targets.every(target =>
+    tiers.has(target.tierId) && validQuality(def.questions, target.quality ?? [])
+  );
+}
 
 export type RoutingRule = {
   readonly id: string;
@@ -110,7 +128,7 @@ export function validSelection(value: unknown, tierIds: ReadonlySet<string>): va
       !tierIds.has(step.tierId)
     )
       return false;
-    const reason = step.reason as ErrorV2["type"];
+    const reason = step.reason;
     if (!isFailureReason(reason) || reasons.has(reason)) return false;
     reasons.add(reason);
   }
@@ -119,24 +137,24 @@ export function validSelection(value: unknown, tierIds: ReadonlySet<string>): va
 
 export function chooseRoute(
   selection: RoutingSelection,
-  context: Readonly<Record<string, JsonV2>>,
+  context: Readonly<Record<string, JsonValue>>,
   eligible: (tierId: string) => boolean,
   skipUnsupported: boolean,
-): { trace: RoutingTraceV2; error?: ErrorV2 } {
+): { trace: RoutingTrace; error?: DecisionError } {
   let matched: RoutingRule | undefined;
   for (const rule of selection.rules) {
-    let value: JsonV2 | undefined = context;
+    let value: unknown = context;
     for (const field of rule.field.split(".")) {
       if (value === undefined) break;
       if (!record(value)) return invalidContext(rule.field);
-      value = Object.hasOwn(value, field) ? (value[field] as JsonV2) : undefined;
+      value = Object.hasOwn(value, field) ? value[field] : undefined;
     }
     if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value)))
       return invalidContext(rule.field);
     if (matched === undefined && value !== undefined && value >= rule.atLeast) matched = rule;
   }
   const preferred = matched?.tierId ?? selection.otherwise;
-  const skipped: RoutingTraceV2["skipped"][number][] = [];
+  const skipped: RoutingTrace["skipped"][number][] = [];
   for (const tierId of new Set(skipUnsupported ? [preferred, selection.otherwise] : [preferred])) {
     if (eligible(tierId))
       return {
@@ -158,7 +176,7 @@ export function chooseRoute(
   };
 }
 
-function invalidContext(field: string): { trace: RoutingTraceV2; error: ErrorV2 } {
+function invalidContext(field: string): { trace: RoutingTrace; error: DecisionError } {
   return {
     trace: {
       ruleId: null,

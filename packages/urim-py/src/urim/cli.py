@@ -6,11 +6,12 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from importlib.resources import files
 from pathlib import Path
 from typing import NoReturn, Protocol
 
+from .cli_files import publish, validate_outputs
 from .eval_cli import EVAL_USAGE, INSPECT_USAGE, compare_providers, inspect_evaluation
 from .providers import generate_providers_py, generate_providers_ts, parse_registry
 
@@ -26,7 +27,8 @@ USAGE = (
 
 class CliIo(Protocol):
     def read_text(self, path: str) -> str: ...
-    def write_text(self, path: str, text: str) -> None: ...
+    def read_lines(self, path: str) -> Iterator[str]: ...
+    def publish(self, files: Mapping[str, Iterable[str]]) -> None: ...
     def out(self, line: str) -> None: ...
     def err(self, line: str) -> None: ...
 
@@ -35,12 +37,14 @@ class FsIo:
     """Bind the command to the real filesystem and stdout/stderr."""
 
     def read_text(self, path: str) -> str:
-        return Path(path).read_text("utf-8")
+        # Evidence binds to the original UTF-8 bytes, including CRLF.
+        return Path(path).read_bytes().decode("utf-8")
 
-    def write_text(self, path: str, text: str) -> None:
-        p = Path(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, "utf-8", newline="")
+    def read_lines(self, path: str) -> Iterator[str]:
+        with Path(path).open(encoding="utf-8") as source:
+            yield from source
+
+    publish = staticmethod(publish)
 
     def out(self, line: str) -> None:
         sys.stdout.write(f"{line}\n")
@@ -121,9 +125,11 @@ def run(argv: Sequence[str], io: CliIo) -> int:
         return _usage(io)
 
     try:
+        validate_outputs(args.out, [args.registry])
         registry = parse_registry(json.loads(io.read_text(args.registry)))
         generate = generate_providers_py if args.out.endswith(".py") else generate_providers_ts
-        io.write_text(args.out, generate(registry, source=args.registry, import_from=args.import_from))
+        source = generate(registry, source=args.registry, import_from=args.import_from)
+        io.publish({args.out: (source,)})
         io.out(f"wrote {args.out}{' (EXAMPLE DATA)' if registry['example'] else ''}")
         return 0
     except Exception as error:

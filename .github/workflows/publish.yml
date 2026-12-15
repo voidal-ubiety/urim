@@ -1,7 +1,6 @@
 name: publish
 on:
-  # Alpha 2 uses the reviewed tarball attached to the 0.1.0-alpha.2 prerelease.
-  # Tag the merged workflow commit v0.1.0-alpha.2, then dispatch on that tag.
+  # The prerelease asset and the manual dispatch use the same v0.1.0-alpha.2 tag.
   # The release environment accepts v* tags and requires maintainer approval.
   workflow_dispatch:
   push:
@@ -25,7 +24,7 @@ jobs:
       id-token: write
     env:
       ARCHIVE: voidal-ubiety-urim-0.1.0-alpha.2.tgz
-      SHA256: e74642cfa4edbcb67cf621bfd742ed6907e5cb850ae41606a971b6702d53d4f6
+      SHA256: 6caa0ca204cc34236e77cb5bf50a5327427310b6c0e63ec811fbc23f6b56ffa1
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -34,7 +33,7 @@ jobs:
       - name: Download and verify the reviewed tarball
         run: |
           curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            --output "$ARCHIVE" "https://github.com/voidal-ubiety/urim/releases/download/0.1.0-alpha.2/$ARCHIVE"
+            --output "$ARCHIVE" "https://github.com/voidal-ubiety/urim/releases/download/$GITHUB_REF_NAME/$ARCHIVE"
           printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum -c -
       - name: Publish with npm trusted publishing
         run: npm publish "./$ARCHIVE" --registry=https://registry.npmjs.org --access public --tag alpha --provenance --ignore-scripts

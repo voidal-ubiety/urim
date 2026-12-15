@@ -1,24 +1,21 @@
 # Portable decision profile 1
 
-Status: **versioned contract and independent synthetic cases**. Explicit opt-in
-[V2 response APIs](../../DECISIONS.md) implement decoding, results and readers. The existing client remains
-`urim/1`; explicit ordered V2 compilation and client I/O/quality routing are available, with
-[registered SDK production admission](../../IDENTITY.md). No live model conformance is certified.
+[The decision API](../../DECISIONS.md) compiles ordered questions, decodes replies and validates
+portable results. [Production admission](../../IDENTITY.md) requires a registered execution lock.
+These synthetic cases exercise the contract without making live provider calls.
 
 [contract.json](contract.json) identifies `urim/poc-1`, its numeric policy and target envelope
-`urim/2`. [spec.ts](spec.ts) re-exports the type-only public data views; [cases.json](cases.json) supplies
+`urim/2`. [spec.ts](spec.ts) defines the fixture shapes using public SDK types. [cases.json](cases.json) supplies
 hand-authored expected values, native requests/replies and invalid-input witnesses. Expected values
 are not exported from either SDK or the existing generated fixture suite.
 
 ## Common request meaning
 
-Retain code-first V1 `defineDecision`; use the explicit `defineDecisionV2` companion and
-`compileRequestV2` (Python equivalents) for ordered V2 authoring. `Request` is their compiled data
-view, not a new JSON/YAML configuration language. V2 supplies explicit question and option/level order. Do not infer ordinal order from numeric
-object keys, sort it lexically, or silently migrate an ambiguous legacy record.
-V2 authoring must also distinguish a self-contained binary instruction from separate criteria.
-Do not infer that nonempty legacy yes/no descriptions are redundant. The V2 helper
-requires that distinction explicitly; existing V1 helpers/defaults remain unchanged.
+Use `defineDecision` / `define_decision` to author a decision. A caller supplying complete tiers
+can use `defineResolvedDecision` / `define_resolved_decision` and `compileRequest` / `compile_request`.
+`CompiledRequest.request` is a `DecisionRequest`. It keeps question, option and level order.
+Numeric object keys cannot recover the original order. Specify separate binary criteria explicitly
+when the instruction alone does not describe what yes and no mean.
 
 | Primitive | Portable meaning |
 | --- | --- |
@@ -74,9 +71,9 @@ they are synthetic examples, not captured provider output, model availability or
 
 ## Normalized answers and numeric policy
 
-The V2 envelope retains V1 contract/tier/attempt/fallback/threshold/usage/request-ID/time metadata,
+The `urim/2` envelope retains V1 contract/tier/attempt/fallback/threshold/usage/request-ID/time metadata,
 changes its marker to `urim/2`, and replaces the label-only `answers` map with ordered `outcomes`,
-`acceptance` and `modelIdentity`. `Projection` in spec.ts/cases.json checks the changed semantic core,
+`acceptance` and `modelIdentity`. `DecisionProjection` in the fixture contract checks the changed semantic core,
 not every member of a complete envelope.
 
 An answered outcome holds `answer.kind`, `nativeValue`, `selectedOptionId`, `confidence` and
@@ -127,8 +124,8 @@ one answered outcome. All-refused/all-abstained is rejected. Malformed, missing 
 correlated native answers invalidate the whole response in either mode.
 
 `DecisionResult.ok` is true only for accepted/partial acceptance; rejected acceptance yields
-`acceptance_failed` with the V2 envelope and per-question outcomes. That tag belongs to the
-explicit V2 result data and is not added to the V1 error/retry registry. Preflight unsupported requests
+`acceptance_failed` with the `urim/2` envelope and per-question outcomes. That tag belongs to the
+explicit ordered result data and is not added to the V1 error/retry registry. Preflight unsupported requests
 use `invalid_definition` with question-specific reasons; malformed replies use
 `nonconformant_response`. Neither unsupported features nor model refusals are outages.
 Policy-quality escalation, transport fallback, shared exposure and deadline execution are distinct
@@ -138,28 +135,23 @@ Raw capture changes only optional raw-body retention. Normalized values and acce
 identical with capture on/off. Preserve the original response when enabled; a raw copy cannot repair
 a lossy mapping, missing data or an unverified model identity.
 
-## Migration and consumer map
+## Reading stored results
 
-Additional native fields alone could be additive in V1; a legacy native score can already retain
-its numeric value. The reason for the major marker is the partial/refusal/abstention contract:
-old complete-answer consumers and interpret callbacks must never mistake it for a V1 success.
-V1 correctness fixes still need compatibility checks; V2-only profile restrictions are not silently
-installed as new V1 defaults.
+The `urim/1` record format requires a complete set of labels. Ordered decisions can include a
+refusal, abstention or partial acceptance. A caller projecting those results to labels must
+check each outcome first.
 
-| Surface | Compatibility requirement |
+| Stored data | Appropriate reader |
 | --- | --- |
-| Current `decide`, `Answer.value`, `interpret` | Keep V1 defaults/string labels and signatures. The opt-in response API changes none of them. |
-| V2 calls | Use the explicitly selected response API/return types; use the explicit ordered compiler; the client integrates I/O/quality, explicit cost/time policy and registered production locks; live/release gates remain. Never silently change an installed V1 client. Do not feed partial V2 outcomes to the legacy interpret callback. |
-| Envelope readers | Existing V1 readers already reject other major markers and ignore additive V1 members. Use the separate V2 reader; never relabel a V2 object as V1. |
-| Legacy projection | Only an explicit reviewed projection of complete answers with known string selections can produce V1 labels. It is lossy; V2 distributions/outcomes/identity must not be claimed preserved. |
-| Definition/lock identity | Bind the profile/result format and relevant adapter/policy revisions before production V2 execution. An old V1 lock does not certify V2 semantics; use the explicit [V2 lock path](../../IDENTITY.md). |
-| Codecs and types | Request-aware validation, native DTO mappings, ordered options, result types and error registry need coordinated updates. The V2 response boundary is checked against independent cases; this does not certify the integrated client. |
-| Python boundary | Keep snake_case public attributes and camelCase JSON through the existing boundary; user IDs/native data remain untouched. |
-| Packaging/versioning | Both ports adopt the same contract and cases together. Envelope major version is independent of the eventual package SemVer; V2 response exports are explicit and package versions are unchanged. |
+| `urim/1` record | `readEnvelope` / `read_envelope` |
+| `urim/2` ordered outcomes | `readDecisionEnvelope` / `read_decision_envelope` |
+| Registered execution lock | `parseExecutionLock` / `parse_execution_lock` followed by [identity validation](../../IDENTITY.md) |
+
+Stored format markers describe the data. A package update never changes a saved record’s meaning.
 
 The corpus is consumed by **both language tests**. They check hand-authored data, independent
 arithmetic, native/portable association, invalid-input witnesses and actual legacy-reader behavior.
-The additional V2 tests run the actual response normalizer and reader against these independent
+The additional ordered tests run the actual response normalizer and reader against these independent
 expected outcomes. The explicit compiler also consumes the independent native request cases.
 [Full HTTP/client conformance](../../conformance/README.md) now consumes the same corpus with explicit
 client-stage error expectations and additional wire/chain cases. Installed-package mocks and
@@ -175,7 +167,7 @@ introduced.
 
 ## Scoped compiler validation
 
-The [V2 compiler](../../DECISIONS.md#ordered-code-first-compilation) requires explicit revisioned scoped
+The [ordered compiler](../../DECISIONS.md#ordered-code-first-compilation) requires explicit revisioned scoped
 capability configuration and returns no request on unknown/unsupported/mismatched support. A model
 name in a descriptor is not proof of feature/account access. Conditional headers survive in the
 compiled wire artifact; the development compiled-send interface forwards them and preserves the selected API scope.

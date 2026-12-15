@@ -1,15 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeReplyV2, buildResultV2, readDecisionEnvelope, readEnvelope } from "../src/index.ts";
-import type { DecisionEnvelope, RequestV2, Definition } from "../src/index.ts";
+import { decodeDecisionReply, buildDecisionResult, readDecisionEnvelope, readEnvelope } from "../src/index.ts";
+import type { DecisionEnvelope, Definition } from "../src/index.ts";
 import { triage, JEV, OPENAI } from "./fixtures.ts";
-const corpus = JSON.parse(
-  readFileSync(new URL("../../contracts/poc-1/cases.json", import.meta.url), "utf8"),
-) as { cases: any[] };
+import { contractCase, corpus } from "./contract-cases.ts";
 const reply = (body: unknown) => ({
   status: 200,
-  headers: { "x-request-id": "req_v2" },
+  headers: { "x-request-id": "decision_request" },
   body,
   latencyMs: 1,
 });
@@ -29,27 +27,29 @@ const parts = (tier: typeof JEV) => ({
   at: "2026-11-15T00:00:00.000Z",
 });
 for (const v of corpus.cases.filter((v) => v.expected.kind !== "request"))
-  test("V2 portable case: " + v.id, () => {
-    if (v.nativeReply?.bodyText) {
-      assert.throws(() => JSON.parse(v.nativeReply.bodyText));
+  test("Portable decision case: " + v.id, () => {
+    const literal = v.nativeReply?.bodyText;
+    if (literal) {
+      assert.throws(() => JSON.parse(literal));
       return;
     }
     const tier = v.request.family === "systemone" ? JEV : OPENAI;
     const before = JSON.stringify(v.nativeReply?.body);
-    const decoded = decodeReplyV2(v.request as RequestV2, tier, reply(v.nativeReply?.body ?? {}), {
+    const decoded = decodeDecisionReply(v.request, tier, reply(v.nativeReply?.body ?? {}), {
       unavailableSentinel: v.id === "conditional_unavailable",
       policyRejectedIds: v.policyRejectedIds ?? [],
     });
     if (v.expected.kind === "error") {
       assert.equal(decoded.ok, false);
       if (!decoded.ok) assert.equal(decoded.error.type, v.expected.type);
-      assert.equal(buildResultV2({ ...parts(tier), decoded }).envelope, null);
+      assert.equal(buildDecisionResult({ ...parts(tier), decoded }).envelope, null);
       return;
     }
+    assert.equal(v.expected.kind, "result");
     assert.deepEqual(decoded.projection, v.expected.projection);
     assert.equal(decoded.ok, v.expected.projection.acceptance.status !== "rejected");
     if (!decoded.ok) assert.equal(decoded.error.type, "acceptance_failed");
-    const result = buildResultV2({ ...parts(tier), decoded });
+    const result = buildDecisionResult({ ...parts(tier), decoded });
     assert.equal(result.ok, decoded.ok);
     assert.ok(result.envelope);
     const { acceptance, outcomes, modelIdentity, usage } = result.envelope;
@@ -65,14 +65,16 @@ for (const v of corpus.cases.filter((v) => v.expected.kind !== "request"))
     assert.equal(result.envelope.envelope, "urim/2");
     assert.ok(readDecisionEnvelope(JSON.parse(JSON.stringify(result.envelope))).ok);
     assert.equal(readEnvelope(result.envelope).ok, false);
-    if (v.request.captureRaw) assert.deepEqual(result.envelope.raw, v.nativeReply.body);
+    if (v.request.captureRaw) assert.deepEqual(result.envelope.raw, v.nativeReply?.body);
     else assert.equal(Object.hasOwn(result.envelope, "raw"), false);
     assert.equal(JSON.stringify(v.nativeReply?.body), before);
   });
-const seed = corpus.cases.find((v) => v.id === "ordinal_expectation");
+const seed = contractCase("ordinal_expectation");
+assert.ok(seed.nativeReply);
+const original = seed.nativeReply.body;
 function envelope() {
-  const decoded = decodeReplyV2(seed.request as RequestV2, JEV, reply(seed.nativeReply.body));
-  const r = buildResultV2({ ...parts(JEV), decoded });
+  const decoded = decodeDecisionReply(seed.request, JEV, reply(original));
+  const r = buildDecisionResult({ ...parts(JEV), decoded });
   assert.ok(r.envelope);
   return structuredClone(r.envelope);
 }
@@ -86,7 +88,7 @@ test("canonical decision envelope reader and legacy readers preserve their forma
   assert.equal(canonicalize(current), canonicalize(frame));
   assert.equal(readEnvelope(frame).ok, false);
   const legacy: unknown = JSON.parse(
-    readFileSync(new URL("./golden/envelope.v1.example.json", import.meta.url), "utf8"),
+    readFileSync(new URL("./golden/envelope.example.json", import.meta.url), "utf8"),
   );
   assert.ok(readEnvelope(legacy).ok);
   assert.equal(readDecisionEnvelope(legacy).ok, false);
@@ -135,23 +137,23 @@ for (const mutate of [
     };
   },
 ])
-  test("V2 reader rejects contradictory or corrupt data: " + mutate.toString(), () => {
+  test("Decision envelope reader rejects contradictory or corrupt data: " + mutate.toString(), () => {
     const v = envelope();
     mutate(v);
     assert.equal(readDecisionEnvelope(v).ok, false);
   });
-test("V2 reader accepts additive JSON fields and V1 remains readable", () => {
+test("Decision envelope reader accepts additive JSON fields and V1 remains readable", () => {
   assert.ok(readDecisionEnvelope({ ...envelope(), future: { enabled: true } }).ok);
   const old = JSON.parse(
-    readFileSync(new URL("./golden/envelope.v1.example.json", import.meta.url), "utf8"),
+    readFileSync(new URL("./golden/envelope.example.json", import.meta.url), "utf8"),
   ) as unknown;
   assert.ok(readEnvelope(old).ok);
   assert.equal(readDecisionEnvelope(old).ok, false);
 });
 test("raw on/off cannot change acceptance and a later mutation cannot alter the captured response", () => {
-  const body = structuredClone(seed.nativeReply.body);
-  const on = decodeReplyV2({ ...seed.request, captureRaw: true } as RequestV2, JEV, reply(body));
-  const off = decodeReplyV2({ ...seed.request, captureRaw: false } as RequestV2, JEV, reply(body));
+  const body = structuredClone(original);
+  const on = decodeDecisionReply({ ...seed.request, captureRaw: true }, JEV, reply(body));
+  const off = decodeDecisionReply({ ...seed.request, captureRaw: false }, JEV, reply(body));
   assert.deepEqual(on.projection, off.projection);
   assert.equal(on.ok, off.ok);
   const saved = JSON.stringify(on.raw);
@@ -159,29 +161,29 @@ test("raw on/off cannot change acceptance and a later mutation cannot alter the 
   assert.equal(JSON.stringify(on.raw), saved);
 });
 test("invalid JSON data rejects equally with and without raw capture", () => {
-  const body: any = structuredClone(seed.nativeReply.body);
+  const body = structuredClone(original);
   body.self = body;
   for (const captureRaw of [true, false]) {
-    const r = decodeReplyV2({ ...seed.request, captureRaw } as RequestV2, JEV, reply(body));
+    const r = decodeDecisionReply({ ...seed.request, captureRaw }, JEV, reply(body));
     assert.equal(r.ok, false);
     if (!r.ok) assert.equal(r.error.type, "nonconformant_response");
   }
 });
 test("builder cannot turn a contradictory decoded acceptance into success", () => {
-  const d = decodeReplyV2(seed.request as RequestV2, JEV, reply(seed.nativeReply.body));
+  const d = decodeDecisionReply(seed.request, JEV, reply(original));
   assert.ok(d.projection);
   const forged = {
     ...d,
     projection: { ...d.projection, acceptance: { mode: "strict", status: "rejected" } },
   } as any;
-  const r = buildResultV2({ ...parts(JEV), decoded: forged });
+  const r = buildDecisionResult({ ...parts(JEV), decoded: forged });
   assert.equal(r.ok, false);
 });
 
 test("all policy-abstained responses reject in either acceptance mode", () => {
   for (const acceptance of ["strict", "partial"] as const) {
-    const request = { ...seed.request, acceptance } as RequestV2;
-    const d = decodeReplyV2(request, JEV, reply(seed.nativeReply.body), {
+    const request = { ...seed.request, acceptance };
+    const d = decodeDecisionReply(request, JEV, reply(original), {
       policyRejectedIds: request.questions.map((q) => q.id),
     });
     assert.equal(d.ok, false);
@@ -189,8 +191,8 @@ test("all policy-abstained responses reject in either acceptance mode", () => {
     assert.ok(d.projection?.outcomes.every((o) => o.status === "abstained"));
   }
 });
-test("HTTP classification and retry units survive the V2 boundary", () => {
-  const d = decodeReplyV2({ ...seed.request, family: "decisions" } as RequestV2, OPENAI, {
+test("HTTP classification and retry units survive the ordered boundary", () => {
+  const d = decodeDecisionReply({ ...seed.request, family: "decisions" }, OPENAI, {
     status: 429,
     headers: { "retry-after": "2", "x-request-id": "limit_req" },
     body: {},
@@ -202,11 +204,11 @@ test("HTTP classification and retry units survive the V2 boundary", () => {
   assert.equal(d.error.requestId, "limit_req");
 });
 test("required native metadata cannot come from an inherited property", () => {
-  const body = structuredClone(seed.nativeReply.body);
+  const body = structuredClone(original);
   delete body.model;
   Object.defineProperty(Object.prototype, "model", { value: "inherited", configurable: true });
   try {
-    const d = decodeReplyV2(seed.request as RequestV2, JEV, reply(body));
+    const d = decodeDecisionReply(seed.request, JEV, reply(body));
     assert.ok(!d.ok);
     assert.equal(d.error.type, "nonconformant_response");
   } finally {
@@ -214,7 +216,7 @@ test("required native metadata cannot come from an inherited property", () => {
   }
 });
 test("builder selects projection members without letting extra fields replace frame ownership", () => {
-  const d = decodeReplyV2(seed.request as RequestV2, JEV, reply(seed.nativeReply.body));
+  const d = decodeDecisionReply(seed.request, JEV, reply(original));
   assert.ok(d.projection);
   const withExtra = {
     ...d,
@@ -224,28 +226,29 @@ test("builder selects projection members without letting extra fields replace fr
       tier: {},
     },
   } as any;
-  const r = buildResultV2({ ...parts(JEV), decoded: withExtra });
+  const r = buildDecisionResult({ ...parts(JEV), decoded: withExtra });
   assert.ok(r.envelope);
   assert.equal(r.envelope.contract.id, triage.contract);
   assert.equal(r.envelope.tier.id, JEV.id);
 });
-test("V2 rejects malformed metadata, invalid policy IDs and bounded-depth JSON in both raw modes", () => {
+test("Decoder rejects malformed metadata, invalid policy IDs and bounded-depth JSON in both raw modes", () => {
   for (const captureRaw of [false, true]) {
-    const request = { ...seed.request, captureRaw } as RequestV2;
+    const request = { ...seed.request, captureRaw };
     for (const n of [-1, 1.5, true]) {
-      const body = structuredClone(seed.nativeReply.body);
-      body.usage.input_tokens = n;
-      const d = decodeReplyV2(request, JEV, reply(body));
+      const body = structuredClone(original);
+      assert.ok(body.usage && typeof body.usage === "object");
+      body.usage = { ...body.usage, input_tokens: n };
+      const d = decodeDecisionReply(request, JEV, reply(body));
       assert.ok(!d.ok);
       assert.equal(d.error.type, "nonconformant_response");
     }
-    const body = structuredClone(seed.nativeReply.body);
+    const body = structuredClone(original);
     let deep: any = {};
     for (let i = 0; i < 70; i++) deep = { child: deep };
     body.extra = deep;
-    const d = decodeReplyV2(request, JEV, reply(body));
+    const d = decodeDecisionReply(request, JEV, reply(body));
     assert.ok(!d.ok);
-    const badPolicy = decodeReplyV2(request, JEV, reply(seed.nativeReply.body), {
+    const badPolicy = decodeDecisionReply(request, JEV, reply(original), {
       policyRejectedIds: ["unknown"],
     });
     assert.ok(!badPolicy.ok);
@@ -254,8 +257,8 @@ test("V2 rejects malformed metadata, invalid policy IDs and bounded-depth JSON i
 });
 
 test("metadata builder rejects missing fallback history rather than inventing an outage", () => {
-  const d = decodeReplyV2(seed.request as RequestV2, JEV, reply(seed.nativeReply.body));
-  const r = buildResultV2({
+  const d = decodeDecisionReply(seed.request, JEV, reply(original));
+  const r = buildDecisionResult({
     ...parts(JEV),
     def: { ...triage, tiers: [OPENAI, JEV] },
     decoded: d,
@@ -263,7 +266,7 @@ test("metadata builder rejects missing fallback history rather than inventing an
   assert.ok(!r.ok);
   assert.equal(r.error.type, "invalid_input");
 });
-test("V2 timestamp and threshold metadata have valid units and shapes", () => {
+test("Decision timestamp and threshold metadata have valid units and shapes", () => {
   for (const at of [
     "bad",
     "2026-02-30T00:00:00Z",
@@ -289,17 +292,17 @@ test("V2 timestamp and threshold metadata have valid units and shapes", () => {
   );
 });
 
-test("V2 construction snapshots caller-owned metadata instead of freezing inputs", () => {
+test("Envelope construction snapshots caller-owned metadata instead of freezing inputs", () => {
   const owned = parts(JEV);
-  const d = decodeReplyV2(seed.request as RequestV2, JEV, reply(seed.nativeReply.body));
-  const r = buildResultV2({ ...owned, decoded: d });
+  const d = decodeDecisionReply(seed.request, JEV, reply(original));
+  const r = buildDecisionResult({ ...owned, decoded: d });
   assert.ok(r.envelope);
   assert.equal(Object.isFrozen(owned.attempts[0]), false);
   assert.equal(Object.isFrozen(owned.cuts), false);
   assert.ok(Object.isFrozen(r.envelope.attempts[0]));
 });
 
-test("V2 enum members are strings, never coerced arrays", () => {
+test("Decision enum members are strings, never coerced arrays", () => {
   const changes = [
     (v: any) => {
       v.outcomes[0].answer.confidence.source = ["native"];
@@ -329,11 +332,26 @@ test("V2 enum members are strings, never coerced arrays", () => {
     change(v);
     assert.equal(readDecisionEnvelope(v).ok, false);
   }
-  const d = decodeReplyV2(
+  const d = decodeDecisionReply(
     { ...seed.request, acceptance: ["strict"] } as any,
     JEV,
-    reply(seed.nativeReply.body),
+    reply(original),
   );
   assert.ok(!d.ok);
   assert.equal(d.error.type, "invalid_definition");
+});
+
+test("a partial acceptance cannot be relabeled as strict", () => {
+  const partial = contractCase("partial_refusal");
+  assert.ok(partial.nativeReply);
+  const decoded = decodeDecisionReply(partial.request, OPENAI, reply(partial.nativeReply.body));
+  const result = buildDecisionResult({ ...parts(OPENAI), decoded });
+  assert.ok(result.ok);
+  assert.equal(result.envelope.acceptance.status, "partial");
+
+  const frame = {
+    ...result.envelope,
+    acceptance: { ...result.envelope.acceptance, mode: "strict" },
+  };
+  assert.equal(readDecisionEnvelope(frame).ok, false);
 });

@@ -1,8 +1,8 @@
 /** Named metric policy over already validated native outcomes. No calibration or score substitution. */
 import type { Question } from "./question.ts";
-import type { MetricCutoffV2, MetricAssessmentV2, QuestionOutcome } from "./decision-types.ts";
-import { unitV2 } from "./envelope-reader.ts";
-export function validQualityV2(questions: readonly Question[], rules: readonly MetricCutoffV2[]): boolean {
+import type { MetricCutoff, MetricAssessment, QuestionOutcome } from "./decision-types.ts";
+import { isUnitInterval } from "./validation.ts";
+export function validQuality(questions: readonly Question[], rules: readonly MetricCutoff[]): boolean {
   return (
     Array.isArray(rules) &&
     new Set(rules.map((r) => r?.questionId)).size === rules.length &&
@@ -14,19 +14,19 @@ export function validQualityV2(questions: readonly Question[], rules: readonly M
         Object.keys(r).every((k) => ["questionId", "metric", "cutoff"].includes(k)) &&
         q !== undefined &&
         r.metric === (q.kind === "binary" ? "binary_margin_v1" : "native_confidence") &&
-        (r.cutoff === null || unitV2(r.cutoff))
+        (r.cutoff === null || isUnitInterval(r.cutoff))
       );
     })
   );
 }
-export function evaluateQualityV2(
+export function evaluateQuality(
   outcomes: readonly QuestionOutcome[],
-  rules: readonly MetricCutoffV2[],
+  rules: readonly MetricCutoff[],
 ): {
   readonly rejectedIds: readonly string[];
-  readonly assessments: readonly MetricAssessmentV2[];
+  readonly assessments: readonly MetricAssessment[];
 } {
-  const assessments: MetricAssessmentV2[] = [];
+  const assessments: MetricAssessment[] = [];
   for (const r of rules) {
     const o = outcomes.find((o) => o.id === r.questionId);
     if (o === undefined || o.status === "refused") continue;

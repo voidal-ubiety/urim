@@ -1,0 +1,4 @@
+{"caseId": "c01", "input": {"text": "I was charged twice."}, "expected": {"team": "billing", "urgent": false}}
+{"caseId": "c02", "input": {"text": "Card payments have stopped."}, "expected": {"urgent": true}}
+{"caseId": "c03", "input": {"text": "Can I change my payment date?"}, "expected": {"urgent": false}}
+{"caseId": "c04", "input": {"text": "I cannot access my invoices."}, "expected": {"urgent": true}}

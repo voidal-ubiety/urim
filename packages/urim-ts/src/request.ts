@@ -1,12 +1,14 @@
 /** Pure compilation under explicit caller-reviewed capability data; never dispatch or account attestation. */
 import type { Question } from "./question.ts";
-import type { DefinitionV2 } from "./decision-definition.ts";
-import { defineDecisionV2 } from "./decision-definition.ts";
-import type { CapabilityProfile, CompileResultV2, ErrorV2, RequestV2 } from "./decision-types.ts";
+import type { ResolvedDefinition } from "./decision-definition.ts";
+import { defineResolvedDecision } from "./decision-definition.ts";
+import type { CapabilityProfile, CompileResult, DecisionError, DecisionRequest } from "./decision-types.ts";
 import {
   nativeImageBinding,
   jevImageHeader,
   DESCRIPTORS,
+  isFastinoGlideScope,
+  Provider,
   MICROSOFT_DECISIONS_PATH,
   isCloudflareClefScope,
   isGeminiDecisionsScope,
@@ -15,20 +17,21 @@ import {
 import { canonicalize, sha256 } from "./canonical.ts";
 import { deepFreeze } from "./freeze.ts";
 import { isRecord } from "./camps/shared.ts";
-import { jsonV2, countV2, oneOfV2 } from "./envelope-reader.ts";
-import { requestIssueV2 } from "./request-validation.ts";
+import { isJsonValue, isCount, oneOf } from "./validation.ts";
+import { checkDecisionRequest } from "./request-validation.ts";
 import { CapabilityProfileVersion, RequestAdapterRevision } from "./vocabulary.ts";
 
-export type CompileOptionsV2 = {
+export type CompileOptions = {
   readonly capability: CapabilityProfile | null;
-  readonly endpoint?: string;
+  /** Omission and JSON null both select the descriptor endpoint. */
+  readonly endpoint?: string | null;
   readonly apiVersion?: string | null;
   readonly featureHeaders?: Readonly<Record<string, string>>;
-  readonly acceptance?: RequestV2["acceptance"];
+  readonly acceptance?: DecisionRequest["acceptance"];
   readonly captureRaw?: boolean;
 };
 
-export function nativeQuestionKind(family: RequestV2["family"], kind: Question["kind"]) {
+export function nativeQuestionKind(family: DecisionRequest["family"], kind: Question["kind"]) {
   if (kind === "binary") return family === "decisions" ? "predicate" : "noul";
   return kind === "ordinal" ? "score" : "choice";
 }
@@ -49,8 +52,8 @@ function safeURL(value: unknown): value is string {
     return false;
   }
 }
-function headers(value: unknown): Record<string, string> | null {
-  if (!isRecord(value) || !jsonV2(value)) return null;
+export function featureHeaders(value: unknown): Record<string, string> | null {
+  if (!isRecord(value) || !isJsonValue(value)) return null;
   const rows: [string, string][] = [],
     names = new Set<string>();
   for (const [key, v] of Object.entries(value)) {
@@ -70,8 +73,8 @@ function headers(value: unknown): Record<string, string> | null {
   }
   return Object.fromEntries(rows);
 }
-function profileOK(v: unknown): v is CapabilityProfile {
-  if (!isRecord(v) || !jsonV2(v)) return false;
+export function validCapability(v: unknown): v is CapabilityProfile {
+  if (!isRecord(v) || !isJsonValue(v)) return false;
   const keys = [
     "id",
     "revision",
@@ -100,17 +103,17 @@ function profileOK(v: unknown): v is CapabilityProfile {
     ) &&
     v["profile"] === CapabilityProfileVersion.Poc1 &&
     v["adapterRevision"] === RequestAdapterRevision.Request1 &&
-    oneOfV2(v["family"], ["systemone", "decisions"]) &&
+    oneOf(v["family"], ["systemone", "decisions"]) &&
     safeURL(v["endpoint"]) &&
     (v["apiVersion"] === null ||
       (typeof v["apiVersion"] === "string" && v["apiVersion"].length > 0)) &&
-    headers(v["featureHeaders"]) !== null &&
-    oneOfV2(v["support"], ["supported", "unsupported", "unknown"]) &&
+    featureHeaders(v["featureHeaders"]) !== null &&
+    oneOf(v["support"], ["supported", "unsupported", "unknown"]) &&
     Array.isArray(v["questionKinds"]) &&
-    v["questionKinds"].every((q) => oneOfV2(q, ["binary", "choice", "ordinal"])) &&
+    v["questionKinds"].every((q) => oneOf(q, ["binary", "choice", "ordinal"])) &&
     new Set(v["questionKinds"]).size === v["questionKinds"].length &&
     ["maxQuestions", "maxChoiceOptions", "maxOrdinalLevels"].every(
-      (k) => v[k] === null || (countV2(v[k]) && v[k] > 0),
+      (k) => v[k] === null || (isCount(v[k]) && v[k] > 0),
     ) &&
     Array.isArray(v["sources"]) &&
     v["sources"].length > 0 &&
@@ -176,34 +179,46 @@ function hasFoundryQuestionImageReference(question: Question): boolean {
   return options.some((option) => hasFoundryImageReference(option.description));
 }
 
-export function compileRequestV2<I>(
-  definition: DefinitionV2<I>,
+const fail = (type: DecisionError["type"], message: string, path = "capability"): CompileResult =>
+  deepFreeze({
+    ok: false,
+    compiled: null,
+    error: {
+      type,
+      message,
+      issues: [{ path, message }],
+    },
+  });
+
+export function compileRequest<I>(
+  definition: ResolvedDefinition<I>,
   tierId: string,
   input: unknown,
-  opts: CompileOptionsV2,
-): CompileResultV2 {
-  const fail = (type: ErrorV2["type"], message: string, path = "capability"): CompileResultV2 =>
-    deepFreeze({
-      ok: false,
-      compiled: null,
-      error: {
-        type,
-        message,
-        issues: [{ path, message }],
-      },
-    });
-  let def: DefinitionV2<I>;
+  opts: CompileOptions,
+): CompileResult {
+  let def: ResolvedDefinition<I>;
   try {
-    def = defineDecisionV2(definition);
+    def = defineResolvedDecision(definition);
   } catch {
     return fail("invalid_definition", "invalid ordered definition", "definition");
   }
+  return compileCapturedRequest(def, tierId, input, opts, "raw");
+}
+
+/** Internal callers already captured the definition and prepared one state for all tiers. */
+export function compileCapturedRequest<I>(
+  def: ResolvedDefinition<I>,
+  tierId: string,
+  input: unknown,
+  opts: CompileOptions,
+  phase: "raw" | "prepared",
+): CompileResult {
   const tier = def.tiers.find((t) => t.id === tierId);
   if (tier === undefined)
     return fail("invalid_definition", "selected tier is not in the definition", "tier");
   const qpath = `questions.${def.questions[0]!.id}`;
   const p = opts?.capability;
-  if (!profileOK(p))
+  if (!validCapability(p))
     return fail("invalid_definition", "missing or invalid scoped capability profile", qpath);
   const profile = structuredClone(p);
   const acceptance = opts.acceptance === undefined ? "strict" : opts.acceptance;
@@ -220,8 +235,8 @@ export function compileRequestV2<I>(
           : undefined;
   const model = row?.wire ?? tier.model;
   const endpoint = opts.endpoint ?? d?.url.replace("{model}", model);
-  const actualHeaders = headers(opts.featureHeaders ?? {}),
-    expectedHeaders = headers(profile.featureHeaders)!;
+  const actualHeaders = featureHeaders(opts.featureHeaders ?? {}),
+    expectedHeaders = featureHeaders(profile.featureHeaders)!;
   if (
     !safeURL(endpoint) ||
     endpoint.includes("{") ||
@@ -244,6 +259,12 @@ export function compileRequestV2<I>(
     return fail("invalid_definition", "scoped capability is unsupported or unknown", qpath);
   if (profile.maxQuestions === null || def.questions.length > profile.maxQuestions)
     return fail("invalid_definition", "question count exceeds known scoped capability", qpath);
+  if (
+    tier.provider === Provider.Fastino &&
+    !isFastinoGlideScope(model, endpoint, profile.apiVersion, actualHeaders, def.questions)
+  ) {
+    return fail("invalid_definition", "Hosted Fastino GLiDE requires one scoped Choice question", qpath);
+  }
   const gemini = isGeminiDecisionsScope(tier.provider, model, endpoint, profile.apiVersion);
   const cloudflare = isCloudflareClefScope(tier.provider, model, endpoint, profile.apiVersion);
   const microsoft = isMicrosoftDecisionsScope(tier.provider, endpoint, profile.apiVersion);
@@ -288,14 +309,17 @@ export function compileRequestV2<I>(
         return fail("invalid_definition", "option count exceeds known scoped capability", path);
     }
   }
-  let state: unknown;
-  try {
-    const parsed = def.input.parse(input);
-    if (!parsed.ok) return fail("invalid_input", "input schema rejected the value", "input");
-    state = def.prepare === undefined ? parsed.value : def.prepare(parsed.value);
-  } catch {
-    return fail("invalid_input", "input schema or preparation failed", "input");
+  let state = input;
+  if (phase === "raw") {
+    try {
+      const parsed = def.input.parse(input);
+      if (!parsed.ok) return fail("invalid_input", "input schema rejected the value", "input");
+      state = def.prepare === undefined ? parsed.value : def.prepare(parsed.value);
+    } catch {
+      return fail("invalid_input", "input schema or preparation failed", "input");
+    }
   }
+
   const candidate = {
     family: tier.camp,
     model,
@@ -304,9 +328,9 @@ export function compileRequestV2<I>(
     acceptance,
     captureRaw,
   };
-  const issue = requestIssueV2(candidate);
-  if (issue !== null) return fail(issue.type, issue.message, "request");
-  const request = structuredClone(candidate) as RequestV2;
+  const check = checkDecisionRequest(candidate);
+  if (check.type !== "valid") return fail(check.type, check.message, "request");
+  const request: DecisionRequest = structuredClone({ ...candidate, state: check.state });
   const field = def.imageField;
   const binding = nativeImageBinding(tier.provider, model);
   const remaining = { ...request.state };

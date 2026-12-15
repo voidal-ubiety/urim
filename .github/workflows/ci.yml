@@ -1,4 +1,4 @@
-# Actions are pinned by commit SHA (tag in the comment; refresh with Dependabot). The workflow token can only read repo contents (needed to check out the private repo).
+# Actions are pinned by commit SHA. Checkout needs read-only access to repository contents.
 name: ci
 on:
   push:
@@ -37,3 +37,5 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: packages/check.sh
         run: PYTHONS="$RUNNER_TEMP/py3.11/bin/python $RUNNER_TEMP/py3.13/bin/python" TOOLS="$RUNNER_TEMP/py3.13/bin" bash packages/check.sh
+      - name: Installed examples and recorded CLI comparisons
+        run: bash scripts/check-installed

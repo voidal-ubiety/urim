@@ -22,6 +22,10 @@ test("`@voidal-ubiety/urim` and `@voidal-ubiety/urim/adapters` resolve by packag
     Choice: "choice",
     Ordinal: "ordinal",
   });
+  const { QuestionKind } = await import("@voidal-ubiety/urim");
+  assert.equal(QuestionKind.Noul, QuestionKind.Binary);
+  assert.equal(QuestionKind.Score, QuestionKind.Ordinal);
+  assert.deepEqual(Object.values(QuestionKind), ["binary", "choice", "ordinal"]);
   assert.equal((core.AcceptanceMode as Record<string, string>).Strict, "strict");
   const factories = Object.keys(adapters).filter((k) => k !== "httpAdapter");
   assert.ok(factories.length >= 2 && factories.includes("openaiDecisions"));
@@ -70,8 +74,6 @@ test("published entry points are built JS + .d.ts under dist/; source only under
 test("the ordinary routing policy type declares its own public shape", () => {
   const source = readFileSync(new URL("../src/routing-policy.ts", import.meta.url), "utf8");
   assert.match(source, /export type RoutingPolicy\s*=\s*\{/);
-  const root = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(root, /\bRoutingPolicyV2\b/);
 });
 
 test("LICENSE and NOTICE match the repository root", () => {
@@ -93,8 +95,6 @@ test("ordinary result and plan types are declared under their current names", as
   const ts = await import("typescript");
   const source = readFileSync(new URL("../src/decision-types.ts", import.meta.url), "utf8");
   const declaration = ts.createSourceFile("decision-types.ts", source, ts.ScriptTarget.ESNext);
-  const root = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(root, /\bas (?:ResultV2|OutcomeV2|ExecutionPlanV2|PlanStepV2|PlanFailureBranchV2)\b/);
   for (const name of ["DecisionResult", "QuestionOutcome", "ExecutionPlan", "PlanStep", "FailureBranch"]) {
     const node = declaration.statements.find(
       (statement): statement is import("typescript").TypeAliasDeclaration =>
@@ -153,9 +153,6 @@ test("execution lock operations and the decision envelope reader have one public
   ]) {
     assert.equal(typeof Reflect.get(sdk, name), "function", name);
   }
-  for (const name of ["createLockV2", "serializeLockV2", "parseLockV2", "validateLockV2", "readEnvelopeV2"]) {
-    assert.equal(name in sdk, false, name);
-  }
 });
 
 test("both distributions ship the same offline helpfile and section-one manual", () => {
@@ -168,4 +165,20 @@ test("both distributions ship the same offline helpfile and section-one manual",
     const expected = readFileSync(new URL(`../../urim-py/${pythonFile}`, import.meta.url), "utf8");
     assert.equal(actual, expected);
   }
+});
+
+test("the policy client and compiled request helpers have direct public names", async () => {
+  const sdk = await import("@voidal-ubiety/urim");
+  for (const name of [
+    "createPolicyClient",
+    "defineResolvedDecision",
+    "compileRequest",
+    "decodeDecisionReply",
+    "buildDecisionResult",
+    "emitExecution",
+    "evaluateQuality",
+  ] as const) {
+    assert.equal(sdk[name].name, name);
+  }
+  assert.deepEqual(Object.keys(sdk).filter((name) => /v\d+/i.test(name)), []);
 });

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from .errors import ErrorType, FallbackValue, Issue
 from .question import Question
@@ -12,7 +12,7 @@ from .types import ABSENT, Camp, ContractRef, Cut, EnvelopeTier, PriceTable, Pri
 
 
 @dataclass(frozen=True)
-class RequestV2:
+class DecisionRequest:
     family: Literal["systemone", "decisions"]
     model: str
     state: Mapping[str, Any]
@@ -43,7 +43,7 @@ class CapabilityProfile:
 
 
 @dataclass(frozen=True)
-class CompiledWireV2:
+class CompiledWire:
     tier_id: str
     camp: Camp
     path: str
@@ -53,22 +53,22 @@ class CompiledWireV2:
 
 
 @dataclass(frozen=True)
-class CapabilityRefV2:
+class CapabilityRef:
     id: str
     revision: str
     digest: str
 
 
 @dataclass(frozen=True)
-class CompiledRequestV2:
-    request: RequestV2
-    wire: CompiledWireV2
-    capability: CapabilityRefV2
+class CompiledRequest:
+    request: DecisionRequest
+    wire: CompiledWire
+    capability: CapabilityRef
     api_version: str | None
 
 
 @dataclass(frozen=True)
-class ConfidenceV2:
+class DecisionConfidence:
     value: float | None
     source: Literal["native", "urim_derived"] | None
     formula: Literal["provider_unspecified", "binary_margin_v1"] | None
@@ -76,95 +76,108 @@ class ConfidenceV2:
 
 
 @dataclass(frozen=True)
-class ProbabilityV2:
+class Probability:
     option_id: str
     probability: float
 
 
 @dataclass(frozen=True)
-class BinaryAnswerV2:
+class BinaryAnswer:
     kind: Literal["binary"]
     native_value: float
     selected_option_id: Literal["yes", "no"]
-    confidence: ConfidenceV2
+    confidence: DecisionConfidence
     distribution: None
 
 
 @dataclass(frozen=True)
-class ChoiceAnswerV2:
+class ChoiceAnswer:
     kind: Literal["choice"]
     native_value: str
     selected_option_id: str
-    confidence: ConfidenceV2
-    distribution: tuple[ProbabilityV2, ...] | None
+    confidence: DecisionConfidence
+    distribution: tuple[Probability, ...] | None
 
 
 @dataclass(frozen=True)
-class OrdinalAnswerV2:
+class OrdinalAnswer:
     kind: Literal["ordinal"]
     native_value: float
     selected_option_id: str | None
-    confidence: ConfidenceV2
-    distribution: tuple[ProbabilityV2, ...] | None
+    confidence: DecisionConfidence
+    distribution: tuple[Probability, ...] | None
 
 
-AnswerV2 = BinaryAnswerV2 | ChoiceAnswerV2 | OrdinalAnswerV2
+PortableAnswer = BinaryAnswer | ChoiceAnswer | OrdinalAnswer
 
 
 @dataclass(frozen=True)
-class AnsweredV2:
+class AnsweredQuestion:
     id: str
     status: Literal["answered"]
-    answer: AnswerV2
+    answer: PortableAnswer
 
 
 @dataclass(frozen=True)
-class RefusedV2:
+class RefusedQuestion:
     id: str
     status: Literal["refused"]
     reason: str | None
 
 
 @dataclass(frozen=True)
-class AbstainedV2:
+class AbstainedQuestion:
     id: str
     status: Literal["abstained"]
     reason: Literal["quality_threshold"]
-    answer: AnswerV2
+    answer: PortableAnswer
 
 
-QuestionOutcome = AnsweredV2 | RefusedV2 | AbstainedV2
+QuestionOutcome = AnsweredQuestion | RefusedQuestion | AbstainedQuestion
 
 
-@dataclass(frozen=True)
-class AcceptanceV2:
+@dataclass(frozen=True, init=False)
+class DecisionAcceptance:
     mode: Literal["strict", "partial"]
     status: Literal["accepted", "partial", "rejected"]
 
+    @overload
+    def __init__(self, mode: Literal["strict", "partial"], status: Literal["accepted", "rejected"]) -> None: ...
+
+    @overload
+    def __init__(self, mode: Literal["partial"], status: Literal["accepted", "partial", "rejected"]) -> None: ...
+
+    def __init__(self, mode: Literal["strict", "partial"], status: Literal["accepted", "partial", "rejected"]) -> None:
+        if mode == "strict" and status == "partial":
+            raise ValueError("strict acceptance cannot have partial status")
+
+        object.__setattr__(self, "mode", mode)
+        object.__setattr__(self, "status", status)
+
 
 @dataclass(frozen=True)
-class ModelIdentityV2:
+class ModelIdentity:
     requested: str
     returned: str | None
     resolved: str | None
 
 
 @dataclass(frozen=True)
-class TokenCountsV2:
+class TokenCounts:
     input_tokens: int | None
     output_tokens: int | None
 
 
 @dataclass(frozen=True)
-class ProjectionV2:
-    acceptance: AcceptanceV2
+class DecisionProjection:
+    acceptance: DecisionAcceptance
     outcomes: tuple[QuestionOutcome, ...]
-    model_identity: ModelIdentityV2
-    usage: TokenCountsV2
+    model_identity: ModelIdentity
+    usage: TokenCounts
 
 
 @dataclass(frozen=True)
-class CostV2:
+class DecisionCost:
     amount: float
     currency: str
     source: Literal["provider", "estimated"]
@@ -172,10 +185,10 @@ class CostV2:
 
 
 @dataclass(frozen=True)
-class UsageV2:
+class DecisionUsage:
     input_tokens: int | None
     output_tokens: int | None
-    cost: CostV2 | None
+    cost: DecisionCost | None
 
 
 @dataclass(frozen=True)
@@ -183,24 +196,24 @@ class DecisionEnvelope:
     envelope: Literal["urim/2"]
     contract: ContractRef
     tier: EnvelopeTier
-    acceptance: AcceptanceV2
+    acceptance: DecisionAcceptance
     outcomes: tuple[QuestionOutcome, ...]
-    model_identity: ModelIdentityV2
+    model_identity: ModelIdentity
     thresholds: Mapping[str, Cut]
-    fallback: FallbackV2 | None
-    attempts: tuple[AttemptV2, ...]
-    usage: UsageV2
+    fallback: DecisionFallback | None
+    attempts: tuple[DecisionAttempt, ...]
+    usage: DecisionUsage
     request_ids: Mapping[str, str]
     at: str
     raw: Any = ABSENT
 
 
-V2ErrorType = ErrorType | Literal["acceptance_failed"]
+DecisionErrorType = ErrorType | Literal["acceptance_failed"]
 
 
 @dataclass(frozen=True)
-class ErrorV2:
-    type: V2ErrorType
+class DecisionError:
+    type: DecisionErrorType
     message: str
     tier: str | _Absent = ABSENT
     request_id: str | _Absent = ABSENT
@@ -210,9 +223,9 @@ class ErrorV2:
 
 
 @dataclass(frozen=True)
-class DecodedSuccessV2:
+class DecodedSuccess:
     ok: Literal[True]
-    projection: ProjectionV2
+    projection: DecisionProjection
     error: None
     tier_id: str
     request_id: str | None
@@ -220,106 +233,106 @@ class DecodedSuccessV2:
 
 
 @dataclass(frozen=True)
-class DecodedFailureV2:
+class DecodedFailure:
     ok: Literal[False]
-    projection: ProjectionV2 | None
-    error: ErrorV2
+    projection: DecisionProjection | None
+    error: DecisionError
     tier_id: str
     request_id: str | None
     raw: Any = ABSENT
 
 
-DecodedReplyV2 = DecodedSuccessV2 | DecodedFailureV2
+DecodedReply = DecodedSuccess | DecodedFailure
 
 
 @dataclass(frozen=True)
-class RoutingSkipV2:
+class RoutingSkip:
     tier_id: str
     reason: Literal["unsupported"]
     message: str | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
-class RoutingTraceV2:
+class RoutingTrace:
     rule_id: str | None
     primary_tier_id: str | None
-    skipped: tuple[RoutingSkipV2, ...]
+    skipped: tuple[RoutingSkip, ...]
 
 
 @dataclass(frozen=True)
-class SuccessV2:
+class DecisionSuccess:
     ok: Literal[True]
     envelope: DecisionEnvelope
     error: None
-    attempts: tuple[AttemptV2, ...]
-    routing: RoutingTraceV2 | _Absent = ABSENT
+    attempts: tuple[DecisionAttempt, ...]
+    routing: RoutingTrace | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
-class FailureV2:
+class DecisionFailure:
     ok: Literal[False]
     envelope: DecisionEnvelope | None
-    error: ErrorV2
-    attempts: tuple[AttemptV2, ...]
-    routing: RoutingTraceV2 | _Absent = ABSENT
+    error: DecisionError
+    attempts: tuple[DecisionAttempt, ...]
+    routing: RoutingTrace | _Absent = ABSENT
 
 
-DecisionResult = SuccessV2 | FailureV2
+DecisionResult = DecisionSuccess | DecisionFailure
 
 
 @dataclass(frozen=True)
-class CompileSuccessV2:
+class CompileSuccess:
     ok: Literal[True]
-    compiled: CompiledRequestV2
+    compiled: CompiledRequest
     error: None
 
 
 @dataclass(frozen=True)
-class CompileFailureV2:
+class CompileFailure:
     ok: Literal[False]
     compiled: None
-    error: ErrorV2
+    error: DecisionError
 
 
-CompileResultV2 = CompileSuccessV2 | CompileFailureV2
+CompileResult = CompileSuccess | CompileFailure
 
 
 @dataclass(frozen=True)
-class MetricCutoffV2:
+class MetricCutoff:
     question_id: str
     metric: Literal["native_confidence", "binary_margin_v1"]
     cutoff: float | None
 
 
 @dataclass(frozen=True)
-class MetricAssessmentV2(MetricCutoffV2):
+class MetricAssessment(MetricCutoff):
     value: float | None
     passes: bool
     reason: Literal["no_cutoff", "passed", "below_cutoff", "metric_unavailable"]
 
 
 @dataclass(frozen=True)
-class AttemptV2:
+class DecisionAttempt:
     tier: str
     outcome: ErrorType | Literal["ok", "skipped_budget", "acceptance_failed", "skipped_unsupported"]
     latency_ms: float
-    assessments: tuple[MetricAssessmentV2, ...] | _Absent = ABSENT
-    projection: ProjectionV2 | _Absent = ABSENT
-    error: ErrorV2 | _Absent = ABSENT
-    capability: CapabilityRefV2 | _Absent = ABSENT
-    cost: CostTraceV2 | _Absent = ABSENT
-    timing: TimingV2 | _Absent = ABSENT
+    assessments: tuple[MetricAssessment, ...] | _Absent = ABSENT
+    projection: DecisionProjection | _Absent = ABSENT
+    error: DecisionError | _Absent = ABSENT
+    capability: CapabilityRef | _Absent = ABSENT
+    cost: CostTrace | _Absent = ABSENT
+    timing: DecisionTiming | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
-class FallbackV2:
+class DecisionFallback:
     from_: str
     reason: ErrorType | Literal["acceptance_failed", "unsupported"]
     attempts: int
 
 
 @dataclass(frozen=True)
-class CostPolicyV2:
+class CostPolicy:
     mode: Literal["per_attempt_estimate", "total_estimated_exposure"]
     max_cost: float
     currency: str
@@ -327,7 +340,7 @@ class CostPolicyV2:
 
 
 @dataclass(frozen=True)
-class CostEstimateV2:
+class DecisionCostEstimate:
     estimate: str | None
     source: Literal["per_call", "estimated_pre_call"] | None
     reason: Literal["missing_price", "currency_mismatch", "unknown_input_price"] | None
@@ -337,7 +350,7 @@ class CostEstimateV2:
 
 
 @dataclass(frozen=True)
-class CostTraceV2(CostEstimateV2):
+class CostTrace(DecisionCostEstimate):
     mode: Literal["per_attempt_estimate", "total_estimated_exposure"]
     currency: str
     limit: str
@@ -349,7 +362,7 @@ class CostTraceV2(CostEstimateV2):
 
 
 @dataclass(frozen=True)
-class TimingV2:
+class DecisionTiming:
     allocation_ms: float | None
     total_remaining_ms: float | None
     effective_timeout_ms: float | None
@@ -362,9 +375,9 @@ class PlanStep:
     tier: str
     action: Literal["call", "skip_budget", "stop_budget", "skip_unsupported"]
     timeout_ms: float | None
-    cost: CostTraceV2 | _Absent = ABSENT
+    cost: CostTrace | _Absent = ABSENT
     on_failure: tuple[FailureBranch, ...] | _Absent = ABSENT
-    error: ErrorV2 | _Absent = ABSENT
+    error: DecisionError | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
@@ -374,20 +387,20 @@ class FailureBranch:
 
 
 @dataclass(frozen=True)
-class ExecutionPlanSuccessV2:
+class ExecutionPlanSuccess:
     ok: Literal[True]
     contract: str
     deadline_ms: float | None
     assumption: Literal["all_reached_attempts_fall_back", "conditional_on_attempt_failure"]
     steps: tuple[PlanStep, ...]
-    routing: RoutingTraceV2 | _Absent = ABSENT
+    routing: RoutingTrace | _Absent = ABSENT
 
 
 @dataclass(frozen=True)
-class ExecutionPlanFailureV2:
+class ExecutionPlanFailure:
     ok: Literal[False]
-    error: ErrorV2
-    routing: RoutingTraceV2 | _Absent = ABSENT
+    error: DecisionError
+    routing: RoutingTrace | _Absent = ABSENT
 
 
-ExecutionPlan = ExecutionPlanSuccessV2 | ExecutionPlanFailureV2
+ExecutionPlan = ExecutionPlanSuccess | ExecutionPlanFailure

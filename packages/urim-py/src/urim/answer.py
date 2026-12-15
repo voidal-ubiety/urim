@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar, overload
 
-from .decision_types import AnsweredV2, BinaryAnswerV2, ChoiceAnswerV2, DecisionResult, OrdinalAnswerV2
-from .question import BinaryQuestion, ChoiceQuestion, OrdinalQuestion, Question
+from .decision_types import AnsweredQuestion, BinaryAnswer, ChoiceAnswer, DecisionResult, OrdinalAnswer, QuestionOutcome
+from .question import Choice, Noul, Question, Score
 
 _Id = TypeVar("_Id", bound=str, covariant=True)
 _Selected = TypeVar("_Selected", bound=str | None, covariant=True)
@@ -20,13 +20,11 @@ class QuestionAnswer(Generic[_Selected, _Native]):
 
 
 @overload
-def read_answer(
-    result: DecisionResult, question: BinaryQuestion
-) -> QuestionAnswer[Literal["yes", "no"], float] | None: ...
+def read_answer(result: DecisionResult, question: Noul) -> QuestionAnswer[Literal["yes", "no"], float] | None: ...
 @overload
-def read_answer(result: DecisionResult, question: ChoiceQuestion[_Id]) -> QuestionAnswer[_Id, str] | None: ...
+def read_answer(result: DecisionResult, question: Choice[_Id]) -> QuestionAnswer[_Id, str] | None: ...
 @overload
-def read_answer(result: DecisionResult, question: OrdinalQuestion[_Id]) -> QuestionAnswer[_Id | None, float] | None: ...
+def read_answer(result: DecisionResult, question: Score[_Id]) -> QuestionAnswer[_Id | None, float] | None: ...
 @overload
 def read_answer(result: DecisionResult, question: Question) -> QuestionAnswer[str | None, str | float] | None: ...
 def read_answer(result: DecisionResult, question: Question) -> QuestionAnswer[str | None, str | float] | None:
@@ -34,18 +32,32 @@ def read_answer(result: DecisionResult, question: Question) -> QuestionAnswer[st
     if not result.ok:
         return None
     outcome = next((item for item in result.envelope.outcomes if item.id == question.id), None)
-    if not isinstance(outcome, AnsweredV2):
+    return checked_answer(outcome, question)
+
+
+def read_boolean(result: DecisionResult, question: Noul) -> bool | None:
+    """Read the selected yes/no branch. A missing answer stays distinct from False."""
+    if not isinstance(question, Noul):
+        return None
+    answer = read_answer(result, question)
+    return None if answer is None else answer.selected_option_id == "yes"
+
+
+def checked_answer(
+    outcome: QuestionOutcome | None, question: Question
+) -> QuestionAnswer[str | None, str | float] | None:
+    if not isinstance(outcome, AnsweredQuestion) or outcome.id != question.id:
         return None
 
     answer = outcome.answer
-    if isinstance(question, BinaryQuestion) and isinstance(answer, BinaryAnswerV2):
+    if isinstance(question, Noul) and isinstance(answer, BinaryAnswer):
         if answer.selected_option_id not in ("yes", "no"):
             return None
         return QuestionAnswer(answer.selected_option_id, answer.native_value)
-    if isinstance(question, ChoiceQuestion) and isinstance(answer, ChoiceAnswerV2):
+    if isinstance(question, Choice) and isinstance(answer, ChoiceAnswer):
         selected = next((option.id for option in question.options if option.id == answer.selected_option_id), None)
         return None if selected is None else QuestionAnswer(selected, answer.native_value)
-    if isinstance(question, OrdinalQuestion) and isinstance(answer, OrdinalAnswerV2):
+    if isinstance(question, Score) and isinstance(answer, OrdinalAnswer):
         if answer.selected_option_id is None:
             return QuestionAnswer(None, answer.native_value)
         selected = next((level.id for level in question.levels if level.id == answer.selected_option_id), None)

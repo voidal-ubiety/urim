@@ -189,10 +189,4 @@ const wrongInput = () => {
 };
 void wrongInput;
 
-if (false) {
-  // @ts-expect-error The execution lock exposes only the canonical hook identity type.
-  type RetiredHookIds = import("@voidal-ubiety/urim").HookIdsV2;
-  void (undefined as RetiredHookIds | undefined);
-}
-
 assert.equal("builder" in RoutingPolicy, false);

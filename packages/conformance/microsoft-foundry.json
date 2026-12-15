@@ -62,7 +62,7 @@
     {"id": "other-deployment", "model": "unconfigured-deployment", "sends": 0, "error": "invalid_definition"},
     {"id": "other-resource", "targetEndpoint": "https://unconfigured.services.ai.azure.com/providers/microsoft/v1/systemone", "sends": 0, "error": "invalid_definition"},
     {"id": "other-path", "targetEndpoint": "https://urim-triage.services.ai.azure.com/models", "sends": 0, "error": "invalid_definition"},
-    {"id": "other-api-version", "version": "v2", "sends": 0, "error": "invalid_definition"},
+    {"id": "other-api-version", "version": "unsupported", "sends": 0, "error": "invalid_definition"},
     {"id": "image-state", "imageState": true, "sends": 0, "error": "invalid_input"},
     {"id": "bracket-image-in-state", "bracketImageState": true, "sends": 0, "error": "invalid_input"},
     {"id": "image-question", "imageQuestion": true, "sends": 0, "error": "invalid_definition"},

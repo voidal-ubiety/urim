@@ -23,7 +23,7 @@ from urim.descriptors import DESCRIPTORS, GENERIC_ERRORS, AuthSpec, Descriptor  
 from urim.question import question_from_json  # noqa: E402
 from urim.testing import SendIO  # noqa: E402
 from urim.types import WireRequest  # noqa: E402
-from urim.decision_types import AnsweredV2, ChoiceAnswerV2, RequestV2  # noqa: E402
+from urim.decision_types import AnsweredQuestion, ChoiceAnswer, DecisionRequest  # noqa: E402
 
 assert Path(u.__file__).resolve().is_relative_to(ENTRY), "Conformance imported an unexpected package"
 CASES = json.loads((ROOT / "contracts/poc-1/cases.json").read_text())["cases"]
@@ -58,7 +58,7 @@ def setup(request, sentinel=False):
         camp=request.family,
         question_types=["noul", "choice", "score"],
     )
-    definition = u.define_decision_v2(
+    definition = u.define_resolved_decision(
         contract="conformance@1.0.0",
         tiers=[t],
         input=u.json_schema_adapter({"type": "object"}, lambda v: []),
@@ -119,7 +119,7 @@ async def execute(request, handler, sentinel=False, rejected=(), cancel=None, cu
 
         target = policy.targets[0]
         quality = tuple(
-            u.MetricCutoffV2(
+            u.MetricCutoff(
                 id,
                 "binary_margin_v1"
                 if next(q.kind for q in request.questions if q.id == id) == "binary"
@@ -141,7 +141,7 @@ async def execute(request, handler, sentinel=False, rejected=(), cancel=None, cu
                 transport="conformance/transport-1",
             ),
         )
-        emitted = u.create_client_v2(**deps).emit(definition, policy)
+        emitted = u.create_policy_client(**deps).emit(definition, policy)
         lock = u.create_execution_lock(emitted)
         sdk_identities.append(
             {
@@ -150,10 +150,10 @@ async def execute(request, handler, sentinel=False, rejected=(), cancel=None, cu
                 "pins": to_json(emitted.document)["pins"],
             }
         )
-        client = u.create_client_v2(
+        client = u.create_policy_client(
             **deps,
             mode="prod",
-            registrations=[u.RegistrationV2(definition, policy, lock)],
+            registrations=[u.PolicyBoundRegistration(definition, policy, lock)],
         )
         result = await client.decide(definition, request.state, policy, cancel=cancel)
         assert not http.is_closed, "SDK closed caller-owned HTTP client"
@@ -178,7 +178,7 @@ async def corpus_case(v):
         )
 
     try:
-        request = from_json(RequestV2, v["request"])
+        request = from_json(DecisionRequest, v["request"])
         r = await execute(
             request,
             handler,
@@ -302,7 +302,7 @@ async def wire_case(family, v):
     if os.environ.get("URIM_CONFORMANCE_WIRE_FILTER") and v["id"] != os.environ["URIM_CONFORMANCE_WIRE_FILTER"]:
         return
     request = from_json(
-        RequestV2,
+        DecisionRequest,
         next(c for c in CASES if c["id"] == family + "_binary_request")["request"],
     )
     data, headers = wire_body(v["id"], family)
@@ -365,11 +365,11 @@ async def wire_cases():
 
 async def chain_case(v):
     first = from_json(
-        RequestV2,
+        DecisionRequest,
         next(c for c in CASES if c["id"] == "decisions_binary_request")["request"],
     )
     second = from_json(
-        RequestV2,
+        DecisionRequest,
         next(c for c in CASES if c["id"] == "systemone_binary_request")["request"],
     )
     d1, p1, a1 = setup(first)
@@ -387,7 +387,7 @@ async def chain_case(v):
         prepare=prepare if "prepareClock" in v else None,
     )
     targets = tuple(
-        replace(t, quality=(u.MetricCutoffV2("flag", "binary_margin_v1", 0.7),)) for t in (*p1.targets, *p2.targets)
+        replace(t, quality=(u.MetricCutoff("flag", "binary_margin_v1", 0.7),)) for t in (*p1.targets, *p2.targets)
     )
     if v.get("attemptDeadline"):
         targets = (replace(targets[0], timeout_ms=v["attemptDeadline"]), targets[1])
@@ -414,7 +414,7 @@ async def chain_case(v):
                 },
             }
         )
-        policy = replace(policy, cost=u.CostPolicyV2(c["mode"], c["limit"], "USD", prices))
+        policy = replace(policy, cost=u.CostPolicy(c["mode"], c["limit"], "USD", prices))
 
     async def handler(req):
         nonlocal calls
@@ -480,7 +480,7 @@ async def chain_case(v):
         )
         if "defaultDeadline" in v:
             deps["deadline_ms"] = v["defaultDeadline"]
-        emitted = u.create_client_v2(**deps).emit(d, policy)
+        emitted = u.create_policy_client(**deps).emit(d, policy)
         lock = u.create_execution_lock(emitted)
         sdk_identities.append(
             {
@@ -489,10 +489,10 @@ async def chain_case(v):
                 "pins": to_json(emitted.document)["pins"],
             }
         )
-        client = u.create_client_v2(
+        client = u.create_policy_client(
             **deps,
             mode="dev" if v.get("dev") else "prod",
-            registrations=[u.RegistrationV2(d, policy, lock)],
+            registrations=[u.PolicyBoundRegistration(d, policy, lock)],
         )
         cancel = asyncio.Event()
         if v.get("cancel"):
@@ -533,7 +533,7 @@ async def chains():
             return httpx.Response(200, json=v["nativeReply"]["body"])
 
         r = await execute(
-            from_json(RequestV2, v["request"]),
+            from_json(DecisionRequest, v["request"]),
             handler,
             enabled,
             ("level",) if enabled else (),
@@ -548,7 +548,7 @@ async def chains():
 
 
 async def compatibility():
-    request = from_json(RequestV2, next(c for c in CASES if c["id"] == "decisions_binary_request")["request"])
+    request = from_json(DecisionRequest, next(c for c in CASES if c["id"] == "decisions_binary_request")["request"])
     for id in ("json", "duplicate_escaped"):
         data, headers = wire_body(id, "decisions")
 
@@ -575,18 +575,18 @@ async def compatibility():
                 transport="conformance/transport-1",
             ),
         )
-        lock = u.create_execution_lock(u.create_client_v2(**deps).emit(definition, policy))
-        client = u.create_client_v2(
+        lock = u.create_execution_lock(u.create_policy_client(**deps).emit(definition, policy))
+        client = u.create_policy_client(
             **deps,
             mode="prod",
-            registrations=[u.RegistrationV2(definition, policy, lock)],
+            registrations=[u.PolicyBoundRegistration(definition, policy, lock)],
         )
         result = await client.decide(definition, {}, policy)
         assert http.calls == 1
         assert result.ok == (id == "json")
         if not result.ok:
             assert result.error.type == "nonconformant_response"
-    request = from_json(RequestV2, next(c for c in CASES if c["id"] == "systemone_binary_request")["request"])
+    request = from_json(DecisionRequest, next(c for c in CASES if c["id"] == "systemone_binary_request")["request"])
     _, _, adapter = setup(request)
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
@@ -607,7 +607,7 @@ async def choice_order(built_in=False):
         for family in ("systemone", "decisions"):
             source = deepcopy(next(c["request"] for c in CASES if c["id"] == family + "_choice_request"))
             source["questions"][0]["options"] = deepcopy(case["options"])
-            request = from_json(RequestV2, source)
+            request = from_json(DecisionRequest, source)
             original = to_json(request)
             probabilities = {p["value"]: p["probability"] for p in case["probabilities"]}
 
@@ -673,7 +673,7 @@ async def validation_origins():
             raw["questions"][0].update(
                 id=question_id, criteria={"yes": "Urgent", "no": "Routine"} if case["separateCriteria"] else None
             )
-            targets.append(setup(from_json(RequestV2, raw)))
+            targets.append(setup(from_json(DecisionRequest, raw)))
         definition = replace(
             targets[0][0],
             tiers=tuple(d.tiers[0] for d, _, _ in targets),
@@ -706,7 +706,7 @@ async def validation_origins():
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            client = u.create_client_v2(
+            client = u.create_policy_client(
                 adapters=[a for _, _, a in targets],
                 http=http,
                 env={"FAKE_SYSTEMONE_API_KEY": "synthetic", "OPENAI_API_KEY": "synthetic"},
@@ -740,7 +740,7 @@ async def repeated_decisions(fallback):
     families = ("systemone", "decisions") if fallback else ("systemone",)
     targets = [
         setup(
-            RequestV2(
+            DecisionRequest(
                 family,
                 "jev-fixture" if family == "systemone" else "decisions-fixture",
                 ticket,
@@ -838,8 +838,8 @@ async def repeated_decisions(fallback):
                 assert result.envelope.contract.hash == lock.contract.hash
                 assert [attempt.outcome for attempt in result.attempts] == attempts
                 (outcome,) = result.envelope.outcomes
-                assert isinstance(outcome, AnsweredV2) and outcome.id == "team"
-                assert isinstance(outcome.answer, ChoiceAnswerV2) and outcome.answer.selected_option_id == "billing"
+                assert isinstance(outcome, AnsweredQuestion) and outcome.id == "team"
+                assert isinstance(outcome.answer, ChoiceAnswer) and outcome.answer.selected_option_id == "billing"
                 answers.append(to_json(outcome.answer))
             assert answers[0] == answers[1]
             assert client.emit(definition).hash == lock.contract.hash
@@ -896,13 +896,14 @@ def control_target(family, control, max_choices, max_levels, support="supported"
     return u.RoutingTarget(f"{provider}/{selector}@fixture-1", capability, endpoint=endpoint)
 
 
-async def execute_built_in(request, handler, control=None, support="supported"):
+async def execute_built_in(request, handler, control=None, support="supported", *, image_field=None):
     control = PROVIDER_CONTROLS[request.family] if control is None else control
     provider, selector, endpoint = (control[k] for k in ("provider", "selector", "endpoint"))
     definition = u.define_decision(
         contract="provider.controls",
         tiers=[{"provider": provider, "model": selector}],
         input=u.json_schema_adapter({"type": "object"}, lambda value: []),
+        image_field=image_field,
         questions=request.questions,
     )
     limits = (5, 4) if provider == "liquid" else (3, 3)
@@ -935,7 +936,7 @@ async def built_in_controls():
             case_id = vector["result"]
             case = next(case for case in CASES if case["id"] == case_id)
             wire = next(case for case in CASES if case["id"] == vector["request"]) if "request" in vector else None
-            request = from_json(RequestV2, (wire or case)["request"])
+            request = from_json(DecisionRequest, (wire or case)["request"])
             expected, native_reply = case["expected"], case.get("nativeReply")
             sent = None
 
@@ -977,6 +978,69 @@ async def built_in_controls():
             )
 
 
+async def lifecycle_controls(question):
+    fixture = json.loads((ROOT / "conformance/model-lifecycle.json").read_text())
+    for provider, model, hint in fixture["inactive"]:
+        active = fixture["catalog"][provider][0]
+        for route in ("explicit", "default", "fallback"):
+            models = [active, model] if route == "fallback" else [model]
+            targets = []
+            for selector in models:
+                scope = {
+                    "provider": provider,
+                    "selector": selector,
+                    "endpoint": DESCRIPTORS[provider].url,
+                    "source": DESCRIPTORS[provider].sources[0],
+                }
+                targets.append(control_target("systemone", scope, 3, 4))
+            definition = u.define_decision(
+                contract="support.triage",
+                tiers=[{"provider": provider, "model": name} for name in models],
+                input=u.json_schema_adapter({"type": "object"}, lambda value: []),
+                questions=[question],
+            )
+            routing = {"targets": to_json(tuple(targets))}
+            if route != "explicit":
+                routing["selection"] = {
+                    "rules": [],
+                    "otherwise": targets[0].tier_id,
+                    "onFailure": [
+                        {"reason": "provider_unavailable", "tierId": t.tier_id} for t in targets[1:]
+                    ],
+                }
+            calls = 0
+
+            def respond(_):
+                nonlocal calls
+                calls += 1
+                return httpx.Response(503, json={})
+
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+                client = u.UrimClient(
+                    routing=u.RoutingPolicy.from_json(routing),
+                    credentials={provider: "mock"},
+                    http=http,
+                )
+                plan = client.explain(definition, {})
+                result = await client.decide(definition, {})
+            name = f"lifecycle/{provider}/{model}/{route}"
+            assert calls == 0 and not result.attempts, (name, calls)
+            for checked in (plan, result):
+                assert checked.error.type == "invalid_definition" and hint in checked.error.message, name
+            observations.append(
+                {
+                    "id": name,
+                    "calls": calls,
+                    "error": result.error.type,
+                }
+            )
+    for provider, revision in fixture["adapterRevisions"].items():
+        assert http_adapter(DESCRIPTORS[provider]).revision == revision, provider
+    for name, models in fixture["catalog"].items():
+        provider = PROVIDER_CONTROLS["systemone"]["provider"] if name == "jev" else name
+        assert list(u.decision_models(provider)) == models
+
+
 async def liquid_controls():
     selector = LIQUID["selector"]
     control = {
@@ -990,7 +1054,7 @@ async def liquid_controls():
 
     def request(question):
         return from_json(
-            RequestV2,
+            DecisionRequest,
             {
                 "family": "systemone",
                 "model": selector,
@@ -1061,6 +1125,38 @@ async def liquid_controls():
         instructions=team["instructions"],
         options=tuple(u.QuestionOption(id, description) for id, description in team["criteria"].items()),
     )
+    current = json.loads((ROOT / "conformance/model-lifecycle.json").read_text())
+    await lifecycle_controls(question)
+    for model in current["catalog"]["liquid"]:
+        for fmt, photo in {"text": None, **current["photos"]}.items():
+            sent = []
+
+            def respond(req):
+                sent.append(json.loads(req.content))
+                return httpx.Response(200, json={**body, "model": model})
+
+            triage = replace(
+                request(to_json(question)),
+                model=model,
+                state={**state, "photo": photo} if photo else state,
+            )
+            result = await execute_built_in(
+                triage, respond, {**control, "selector": model}, image_field="photo" if photo else None
+            )
+            name = f"liquid/{model}/{fmt}"
+            assert result.ok, (name, result.error)
+            expected = {**native, "model": model}
+            if photo:
+                expected["images"] = [photo]
+            assert sent == [expected], name
+            assert result.envelope.outcomes[0].answer.selected_option_id == "billing", name
+            observations.append(
+                {
+                    "id": name,
+                    "calls": len(sent),
+                    "projection": projected(result),
+                }
+            )
     jev_control = PROVIDER_CONTROLS["systemone"]
     controls = (jev_control, PROVIDER_CONTROLS["decisions"], control)
     jev, openai, liquid = (

@@ -1,4 +1,4 @@
-"""V2 decoded-byte/media/JSON policy; V1 remains unchanged."""
+"""Bounded JSON decoding and media-type validation for compiled transports."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import json
 import re
 from typing import Any
 
-MAX_RESPONSE_BYTES_V2 = 4 * 1024 * 1024
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 _MAX_DEPTH = 64
 
 
-def json_media_v2(value: str | None) -> bool:
+def is_json_media(value: str | None) -> bool:
     return (
         value is not None
         and re.fullmatch(
@@ -33,8 +33,8 @@ def _constant(value: str) -> Any:
     raise ValueError("non-JSON constant")
 
 
-def parse_json_body_v2(data: bytes | bytearray, media: str | None) -> Any:
-    if len(data) > MAX_RESPONSE_BYTES_V2 or not json_media_v2(media):
+def parse_json_body(data: bytes | bytearray, media: str | None) -> Any:
+    if len(data) > MAX_RESPONSE_BYTES or not is_json_media(media):
         return None
     try:
         text = data.decode("utf-8", errors="strict")

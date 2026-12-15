@@ -2,23 +2,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  compileRequestV2,
-  defineDecisionV2,
+  Choice,
+  Noul,
+  Score,
+  compileRequest,
+  defineResolvedDecision,
   tier,
-  decodeReplyV2,
-  buildResultV2,
+  decodeDecisionReply,
+  buildDecisionResult,
   readDecisionEnvelope,
 } from "../src/index.ts";
-import type { CapabilityProfile, RequestV2, SchemaAdapter } from "../src/index.ts";
+import type { CapabilityProfile, DecisionRequest, SchemaAdapter } from "../src/index.ts";
+import { nativeImageBinding } from "../src/descriptors.ts";
 import { JEV, OPENAI } from "./fixtures.ts";
-const cases = JSON.parse(
-  readFileSync(new URL("../../contracts/poc-1/cases.json", import.meta.url), "utf8"),
-).cases;
+import { contractCase, corpus } from "./contract-cases.ts";
 const input: SchemaAdapter<unknown> = {
   parse: (value) => ({ ok: true, value }),
   toJSONSchema: () => ({ type: "object" }),
 };
-function setup(r: RequestV2) {
+function setup(r: DecisionRequest) {
   const base = r.family === "systemone" ? JEV : OPENAI;
   const t = tier({
     provider: base.provider,
@@ -27,7 +29,7 @@ function setup(r: RequestV2) {
     camp: base.camp,
     questionTypes: base.questionTypes,
   });
-  const def = defineDecisionV2({
+  const def = defineResolvedDecision({
     contract: "compiled@1.0.0",
     tiers: [t],
     input,
@@ -64,10 +66,11 @@ function setup(r: RequestV2) {
     options,
   };
 }
-for (const v of cases.filter((v: any) => v.expected.kind === "request"))
+for (const v of corpus.cases.filter((v) => v.expected.kind === "request"))
   test("compiler independent wire case: " + v.id, () => {
+    assert.equal(v.expected.kind, "request");
     const { t, def, options } = setup(v.request);
-    const result = compileRequestV2(def, t.id, v.request.state, options);
+    const result = compileRequest(def, t.id, v.request.state, options);
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.deepEqual(result.compiled.request, v.request);
@@ -76,17 +79,51 @@ for (const v of cases.filter((v: any) => v.expected.kind === "request"))
       v.expected.wire,
     );
   });
+for (const family of ["systemone", "decisions"] as const) {
+  test(`the same Choice, Noul and Score compile for ${family}`, () => {
+    const options = [
+      { id: "low", description: "Can wait" },
+      { id: "high", description: "Urgent" },
+    ];
+    const questions = [
+      Choice({
+        id: "priority",
+        instructions: "Which queue?",
+        options,
+      }),
+      Noul({ id: "refund", instructions: "Requesting a refund?" }),
+      Score({
+        id: "impact",
+        instructions: "Rate impact.",
+        levels: options,
+      }),
+    ];
+    const { t, def, options: config } = setup({
+      ...contractCase(family + "_binary_request").request,
+      questions,
+    });
+    const compiled = compileRequest(def, t.id, {}, config);
+    assert.ok(compiled.ok);
+    const wire = compiled.compiled.wire.body as { questions: Record<string, { type: string }> };
+    assert.deepEqual(
+      Object.values(wire.questions).map((q) => q.type),
+      ["choice", family === "systemone" ? "noul" : "predicate", "score"],
+    );
+    assert.deepEqual(compiled.compiled.request.questions.map((q) => q.kind), ["choice", "binary", "ordinal"]);
+  });
+}
+
 test("unknown capability yields no dispatch artifact", () => {
-  const v = cases.find((v: any) => v.id === "decisions_binary_request");
+  const v = contractCase("decisions_binary_request");
   const { t, def, options } = setup(v.request);
-  const result = compileRequestV2(def, t.id, v.request.state, { ...options, capability: null });
+  const result = compileRequest(def, t.id, v.request.state, { ...options, capability: null });
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.equal(result.error.type, "invalid_definition");
     assert.equal(result.compiled, null);
   }
 });
-const seed = cases.find((v: any) => v.id === "decisions_binary_request");
+const seed = contractCase("decisions_binary_request");
 for (const [name, patch] of Object.entries({
   unknown: { support: "unknown" },
   unsupported: { support: "unsupported" },
@@ -107,7 +144,7 @@ for (const [name, patch] of Object.entries({
 }))
   test("capability rejection has no wire artifact: " + name, () => {
     const { t, def, profile, options } = setup(seed.request);
-    const r = compileRequestV2(def, t.id, seed.request.state, {
+    const r = compileRequest(def, t.id, seed.request.state, {
       ...options,
       capability: { ...profile, ...patch } as any,
     });
@@ -123,20 +160,20 @@ test("conditional scopes at identical provider/model/endpoint preserve and requi
   const conditional = {
     ...profile,
     revision: "conditional",
-    apiVersion: "test-v2",
+    apiVersion: "test-preview",
     featureHeaders: { "X-Feature-Mode": "enabled" },
   };
   const good = {
     ...options,
     capability: conditional,
-    apiVersion: "test-v2",
+    apiVersion: "test-preview",
     featureHeaders: { "x-feature-mode": "enabled" },
   };
-  assert.equal(compileRequestV2(def, t.id, {}, options).ok, true);
-  const yes = compileRequestV2(def, t.id, {}, good);
+  assert.equal(compileRequest(def, t.id, {}, options).ok, true);
+  const yes = compileRequest(def, t.id, {}, good);
   assert.ok(yes.ok);
   assert.deepEqual(yes.compiled.wire.headers, { "x-feature-mode": "enabled" });
-  assert.equal(yes.compiled.apiVersion, "test-v2");
+  assert.equal(yes.compiled.apiVersion, "test-preview");
   for (const patch of [
     { apiVersion: null },
     { featureHeaders: {} },
@@ -145,8 +182,8 @@ test("conditional scopes at identical provider/model/endpoint preserve and requi
     { featureHeaders: { "x-feature-mode": "enabled", "X-Feature-Mode": "enabled" } },
     { featureHeaders: { authorization: "fake-secret" } },
   ])
-    assert.equal(compileRequestV2(def, t.id, {}, { ...good, ...patch }).ok, false);
-  const changed = compileRequestV2(
+    assert.equal(compileRequest(def, t.id, {}, { ...good, ...patch }).ok, false);
+  const changed = compileRequest(
     def,
     t.id,
     {},
@@ -156,10 +193,10 @@ test("conditional scopes at identical provider/model/endpoint preserve and requi
   assert.notEqual(changed.compiled.capability.digest, yes.compiled.capability.digest);
 });
 test("separate binary criteria survive one family and reject the other without rewriting", () => {
-  const v = cases.find((v: any) => v.id === "systemone_custom_criteria");
-  const r = { ...v.request, family: "decisions" } as RequestV2;
+  const v = contractCase("systemone_custom_criteria");
+  const r: DecisionRequest = { ...v.request, family: "decisions" };
   const { t, def, options } = setup(r);
-  const out = compileRequestV2(def, t.id, r.state, options);
+  const out = compileRequest(def, t.id, r.state, options);
   assert.equal(out.ok, false);
   if (!out.ok) {
     assert.equal(out.error.type, "invalid_definition");
@@ -168,22 +205,23 @@ test("separate binary criteria survive one family and reject the other without r
   }
 });
 test("numeric-looking ordinal order compiles and decodes/builds/reads without a legacy definition", () => {
-  const v = cases.find((v: any) => v.id === "integer_order");
+  const v = contractCase("integer_order");
   const { t, def, options } = setup(v.request);
-  const out = compileRequestV2(def, t.id, v.request.state, options);
+  const out = compileRequest(def, t.id, v.request.state, options);
   assert.ok(out.ok);
-  assert.deepEqual(
-    (out.compiled.request.questions[0] as any).levels.map((o: any) => o.id),
-    ["10", "2", "1"],
-  );
-  const decoded = decodeReplyV2(out.compiled.request, t, {
+  const question = out.compiled.request.questions[0];
+  assert.ok(question?.kind === "ordinal");
+  assert.deepEqual(question.levels.map((level) => level.id), ["10", "2", "1"]);
+  assert.ok(v.nativeReply);
+  assert.equal(v.expected.kind, "result");
+  const decoded = decodeDecisionReply(out.compiled.request, t, {
     status: 200,
     headers: {},
     body: v.nativeReply.body,
     latencyMs: 1,
   });
   assert.deepEqual(decoded.projection, v.expected.projection);
-  const result = buildResultV2({
+  const result = buildDecisionResult({
     def,
     tier: t,
     decoded,
@@ -205,13 +243,13 @@ test("numeric-looking ordinal order compiles and decodes/builds/reads without a 
 for (const value of [[], null, true, 1, { value: NaN }, { value: Infinity }, { value: 2 ** 53 }])
   test("invalid prepared JSON state rejects: " + String(value), () => {
     const { t, def, options } = setup(seed.request);
-    const result = compileRequestV2(def, t.id, value, options);
+    const result = compileRequest(def, t.id, value, options);
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.error.type, "invalid_input");
   });
 test("bounded state handles UTF-8 bytes, container depth and conservative value counting", () => {
   const { t, def, options } = setup(seed.request);
-  const run = (state: unknown) => compileRequestV2(def, t.id, state, options).ok;
+  const run = (state: unknown) => compileRequest(def, t.id, state, options).ok;
   let state: any = {};
   for (let i = 1; i < 32; i++) state = { child: state };
   assert.ok(run(state));
@@ -232,14 +270,14 @@ test("bounded state handles UTF-8 bytes, container depth and conservative value 
 test("compiler snapshots caller data and does not freeze caller-owned input/profile/questions", () => {
   const original = structuredClone(seed.request);
   const { t, profile, options } = setup(original);
-  const def = defineDecisionV2({
+  const def = defineResolvedDecision({
     contract: "snapshot",
     tiers: [t],
     input,
     questions: original.questions,
   });
   const state = { text: "before" };
-  const result = compileRequestV2(def, t.id, state, { ...options, capability: profile });
+  const result = compileRequest(def, t.id, state, { ...options, capability: profile });
   assert.ok(result.ok);
   state.text = "after";
   (original.questions[0] as any).instructions = "changed";
@@ -247,7 +285,7 @@ test("compiler snapshots caller data and does not freeze caller-owned input/prof
   assert.equal(result.compiled.request.state["text"], "before");
   assert.equal(
     result.compiled.request.questions[0]!.instructions,
-    seed.request.questions[0].instructions,
+    seed.request.questions[0]!.instructions,
   );
   assert.equal(result.compiled.capability.revision, "1");
   assert.equal(Object.isFrozen(state), false);
@@ -279,8 +317,8 @@ test("schema and prepare errors are typed without echoing exception or input tex
       },
     },
   ]) {
-    const r = compileRequestV2(
-      defineDecisionV2({ ...def, ...override }),
+    const r = compileRequest(
+      defineResolvedDecision({ ...def, ...override }),
       t.id,
       "private sentinel",
       options,
@@ -293,39 +331,41 @@ test("schema and prepare errors are typed without echoing exception or input tex
   }
 });
 test("prototype-looking IDs remain own keys; unsupported tiers and malformed definitions fail", () => {
-  const r = structuredClone(seed.request);
-  r.family = "systemone";
-  r.questions[0].id = "__proto__";
+  const r: DecisionRequest = {
+    ...seed.request,
+    family: "systemone",
+    questions: [{ ...seed.request.questions[0]!, id: "__proto__" }],
+  };
   const { t, def, options } = setup(r);
-  const result = compileRequestV2(def, t.id, {}, options);
+  const result = compileRequest(def, t.id, {}, options);
   assert.ok(result.ok);
   assert.ok(Object.hasOwn((result.compiled.wire.body as any).questions, "__proto__"));
-  assert.equal(compileRequestV2(def, "missing", {}, options).ok, false);
+  assert.equal(compileRequest(def, "missing", {}, options).ok, false);
   const badTier = { ...t, questionTypes: [] };
-  const d = defineDecisionV2({ ...def, tiers: [badTier] });
-  assert.equal(compileRequestV2(d, t.id, {}, options).ok, false);
+  const d = defineResolvedDecision({ ...def, tiers: [badTier] });
+  assert.equal(compileRequest(d, t.id, {}, options).ok, false);
   for (const questions of [
     [r.questions[0], r.questions[0]],
     [{ ...r.questions[0], extraFeature: true }],
     [{ ...r.questions[0], criteria: undefined }],
     [{ ...r.questions[0], id: false }],
   ])
-    assert.throws(() => defineDecisionV2({ ...def, questions } as any), {
+    assert.throws(() => defineResolvedDecision({ ...def, questions } as any), {
       type: "invalid_definition",
     });
 });
 test("lower model bounds and common option/question bounds both apply", () => {
-  const v = cases.find((v: any) => v.id === "decisions_ordinal_request");
+  const v = contractCase("decisions_ordinal_request");
   const { t, def, profile, options } = setup(v.request);
   for (const maxOrdinalLevels of [null, 2])
     assert.equal(
-      compileRequestV2(def, t.id, {}, { ...options, capability: { ...profile, maxOrdinalLevels } })
+      compileRequest(def, t.id, {}, { ...options, capability: { ...profile, maxOrdinalLevels } })
         .ok,
       false,
     );
   const base = { ...seed.request.questions[0], id: "flag" };
   const make = (questions: any[]) =>
-    defineDecisionV2({
+    defineResolvedDecision({
       contract: "bounds",
       tiers: [t],
       input,
@@ -365,7 +405,7 @@ test("acceptance/raw selection is snapshotted before callbacks and rejects null 
     acceptance: "strict" as "strict" | "partial",
     captureRaw: false,
   };
-  const d = defineDecisionV2({
+  const d = defineResolvedDecision({
     ...def,
     prepare: (state) => {
       mutable.acceptance = "partial";
@@ -373,25 +413,27 @@ test("acceptance/raw selection is snapshotted before callbacks and rejects null 
       return state;
     },
   });
-  const r = compileRequestV2(d, t.id, {}, mutable);
+  const r = compileRequest(d, t.id, {}, mutable);
   assert.ok(r.ok);
   assert.equal(r.compiled.request.acceptance, "strict");
   assert.equal(r.compiled.request.captureRaw, false);
   for (const patch of [{ acceptance: null }, { captureRaw: null }])
-    assert.equal(compileRequestV2(def, t.id, {}, { ...options, ...patch } as any).ok, false);
+    assert.equal(compileRequest(def, t.id, {}, { ...options, ...patch } as any).ok, false);
 });
 test("native text length counts Unicode code points rather than UTF-16 units", () => {
-  const request = structuredClone(seed.request);
-  request.questions[0].id = "😀".repeat(524289);
+  const request = {
+    ...seed.request,
+    questions: [{ ...seed.request.questions[0]!, id: "😀".repeat(524289) }],
+  };
   const { t, def, options } = setup(request);
-  assert.ok(compileRequestV2(def, t.id, {}, options).ok);
+  assert.ok(compileRequest(def, t.id, {}, options).ok);
 });
 
 test("an explicitly bound PNG is a native OpenAI image alongside the remaining state", () => {
   const { t, def, options } = setup({ ...seed.request, model: OPENAI.model });
-  const visual = defineDecisionV2({ ...def, imageField: "photo" });
+  const visual = defineResolvedDecision({ ...def, imageField: "photo" });
   const photo = "data:image/png;base64,iVBORw0KGgo=";
-  const result = compileRequestV2(
+  const result = compileRequest(
     visual,
     t.id,
     {
@@ -408,7 +450,7 @@ test("an explicitly bound PNG is a native OpenAI image alongside the remaining s
     { type: "input_image", image_url: photo },
   ]);
   for (const bad of [null, "", "https://example.invalid/image", "data:image/png;base64,!"]) {
-    const rejected = compileRequestV2(visual, t.id, { photo: bad }, options);
+    const rejected = compileRequest(visual, t.id, { photo: bad }, options);
     assert.equal(rejected.error?.type, "invalid_input");
   }
 });
@@ -502,6 +544,17 @@ for (const [format, photo] of Object.entries({
   });
 }
 
+test("Liquid image support is scoped to exact provider and model pairs", () => {
+  const { catalog, unsupportedImages } = JSON.parse(
+    readFileSync(new URL("../../conformance/model-lifecycle.json", import.meta.url), "utf8"),
+  );
+  for (const model of catalog.liquid) {
+    assert.equal(nativeImageBinding("liquid", model), "images", model);
+    assert.equal(nativeImageBinding("other", model), null, model);
+  }
+  for (const model of unsupportedImages) assert.equal(nativeImageBinding("liquid", model), null, model);
+});
+
 test("Jev image compilation requires the reviewed feature header on both scopes", () => {
   const { provider } = JSON.parse(
     readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8"),
@@ -518,7 +571,7 @@ test("Jev image compilation requires the reviewed feature header on both scopes"
     camp: "systemone",
     questionTypes: ["noul"],
   });
-  const visual = defineDecisionV2({
+  const visual = defineResolvedDecision({
     ...def,
     tiers: [t],
     imageField: "photo",
@@ -527,7 +580,7 @@ test("Jev image compilation requires the reviewed feature header on both scopes"
   const enabled = { [name]: "true" };
   const disabled = { [name]: "false" };
   function compile(featureHeaders: Record<string, string>, reviewed: Record<string, string>) {
-    return compileRequestV2(
+    return compileRequest(
       visual,
       t.id,
       { photo: "data:image/png;base64,iVBORw0KGgo=" },
@@ -553,4 +606,66 @@ test("Jev image compilation requires the reviewed feature header on both scopes"
   const compiled = compile(enabled, enabled);
   assert.ok(compiled.ok);
   assert.deepEqual(compiled.compiled.wire.headers, enabled);
+});
+
+test("public compilation revalidates a changed definition before parsing input", () => {
+  const { t, def, options } = setup(seed.request);
+  let parses = 0;
+  const changed = {
+    ...def,
+    input: {
+      ...input,
+      parse(value: unknown) {
+        parses++;
+        return { ok: true as const, value };
+      },
+    },
+    questions: [def.questions[0]!, def.questions[0]!],
+  };
+
+  const result = compileRequest(changed, t.id, {}, options);
+  assert.ok(!result.ok);
+  assert.equal(result.error.type, "invalid_definition");
+  assert.equal(parses, 0);
+});
+
+test("Fastino hosted GLiDE checks the actual route and question before dispatch", () => {
+  const provider = "fastino";
+  const model = "fastino/GLiDE";
+  const endpoint = "https://api.fastino.ai/v1/systemone";
+  function compile(url: string, selector = model, kind = "choice", headers = {}) {
+    const { def, profile } = setup(contractCase(`systemone_${kind}_request`).request);
+    const target = tier({
+      provider,
+      model: selector,
+      version: "fixture",
+      camp: "systemone",
+      questionTypes: ["choice", "noul", "score"],
+    });
+    const definition = defineResolvedDecision({ ...def, tiers: [target] });
+    return compileRequest(definition, target.id, { text: "A ticket" }, {
+      endpoint: url,
+      featureHeaders: headers,
+      capability: {
+        ...profile,
+        provider,
+        model: selector,
+        endpoint: url,
+        featureHeaders: headers,
+      },
+    });
+  }
+  assert.ok(compile(endpoint).ok);
+  for (const result of [
+    compile("https://example.invalid/v1/systemone"),
+    compile("http://api.fastino.ai/v1/systemone"),
+    compile(endpoint + "/other"),
+    compile(endpoint, "fastino/custom"),
+    compile(endpoint, model, "binary"),
+    compile(endpoint, model, "ordinal"),
+    compile(endpoint, model, "choice", { "x-feature": "unreviewed" }),
+  ]) {
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.type, "invalid_definition");
+  }
 });

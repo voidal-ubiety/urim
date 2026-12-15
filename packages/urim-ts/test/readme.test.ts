@@ -33,8 +33,16 @@ test("both READMEs link to the runnable offline example and show its output", ()
   }
 });
 
-test("README pins the package version and has no internal notes", () => {
+test("the guides distinguish published installs from the source build", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.ok(readme.includes(`npm install @voidal-ubiety/urim@${pkg.version}`));
-  assert.doesNotMatch(readme, /slice \d|Port of urim/);
+  for (const doc of [rootReadme, readme]) {
+    assert.equal(doc.match(/npm install @voidal-ubiety\/urim@([\w.-]+)/)?.[1], "0.1.0-alpha.1");
+    assert.ok(doc.includes(pkg.version));
+    assert.match(doc, /source[\s\S]{0,120}eval compare/i);
+  }
+  assert.doesNotMatch(readme, /slice \d|Port of urim|throw result\.error/);
+});
+
+test("the standalone compile command loads the Node declarations", () => {
+  assert.match(readme, /npx tsc .*--types node .*first-user\.mts/);
 });

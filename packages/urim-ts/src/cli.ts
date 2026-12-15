@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
+import { validateOutputs } from "./cli-files.ts";
 import { compareProviders, evalUsage, inspectEvaluation, inspectUsage } from "./eval-cli.ts";
 import { generateProviders, parseRegistry } from "./providers.ts";
 
 export type CliIo = {
   readText(path: string): Promise<string>;
-  writeText(path: string, text: string): Promise<void>;
+  readLines?(path: string): AsyncIterable<string>;
+  publish(files: ReadonlyMap<string, Iterable<string>>): Promise<void>;
   out(line: string): void;
   err(line: string): void;
 };
@@ -88,13 +90,14 @@ export const main = async (argv: readonly string[], io: CliIo): Promise<number> 
   }
 
   try {
+    validateOutputs(outputPath, [registryPath]);
     const registry = parseRegistry(JSON.parse(await io.readText(registryPath)));
     const source = generateProviders(registry, {
       source: registryPath,
       ...(importFrom === undefined ? {} : { importFrom }),
     });
 
-    await io.writeText(outputPath, source);
+    await io.publish(new Map([[outputPath, [source]]]));
     io.out(`wrote ${outputPath}${registry.example ? " (EXAMPLE DATA)" : ""}`);
     return 0;
   } catch (error) {

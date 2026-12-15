@@ -8,42 +8,47 @@ import math
 import re
 import sys
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from itertools import combinations
+from itertools import chain, combinations
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
-from .answer import read_answer
+from .answer import checked_answer
 from .boundary import eval_from_json, eval_to_json, to_json
 from .canonical import sha256
-from .cost import add_decimal_v2, decimal_v2
-from .decision_definition import DefinitionV2, OrderedDefinition
-from .decision_types import DecisionResult, ErrorV2, FailureV2
-from .envelope_reader import json_v2
+from .cli_files import validate_outputs
+from .cost import add_decimal, decimal
+from .decision_definition import OrderedDefinition, ResolvedDefinition
+from .decision_types import DecisionError, DecisionFailure, DecisionResult
 from .errors import UrimError
 from .eval_analysis import (
     action_grader,
     analyze_actions,
     dataset_comparison,
+    group_trials,
     inspect_command,
     latency_summary,
     mistake_rules,
     option_ids,
 )
-from .eval_report import write_markdown
-from .execution import AdapterV2
+from .eval_report import render_markdown
+from .execution import DecisionAdapter
 from .jsonfmt import stringify
 from .ordered_client import UrimClient, bind_ordered_definition, default_ordered_adapters
-from .question import BinaryQuestion, ChoiceQuestion, Question
+from .question import Choice, Noul, Question
+from .recorded_transport import BODYLESS_STATUSES, RecordedTransport, Recording
 from .request import native_question_kind
 from .routing import RoutingPolicy, RoutingSelection, RoutingTarget
 from .types import Camp, _Absent
+from .validation import is_count, is_json_value
 
 if TYPE_CHECKING:
+    import httpx
+
     from .cli import CliIo
 
 EVAL_USAGE = (
@@ -54,8 +59,6 @@ EVAL_USAGE = (
 )
 
 INSPECT_USAGE = "  urim eval inspect --report <report.jsonl> --case <caseId>"
-
-_BODYLESS_STATUSES = frozenset({204, 205, 304})
 
 
 @dataclass(frozen=True)
@@ -81,13 +84,6 @@ class CompareCase:
     case_id: str
     input: object
     expected: dict[str, str] | None
-
-
-@dataclass(frozen=True)
-class Recording:
-    status_code: int
-    body: object
-    elapsed_ms: float | None
 
 
 def _options(args: Sequence[str]) -> Options:
@@ -130,13 +126,8 @@ def _options(args: Sequence[str]) -> Options:
         raise ValueError("expected decision, cases, output, positive repeats and at most one transport mode")
     action_map = flags.get("--action-map")
     markdown, mistakes = flags.get("--markdown"), flags.get("--mistakes")
-    outputs = [Path(path).resolve() for path in (out, markdown) if path is not None]
-    if len(set(outputs)) != len(outputs) or any(
-        Path(path).resolve() in outputs
-        for path in (decision, cases, recordings, mistakes, action_map)
-        if path is not None
-    ):
-        raise ValueError("output must differ from inputs")
+    validate_outputs(out, (decision, cases, recordings, mistakes, action_map), markdown)
+
     return Options(
         decision,
         cases,
@@ -156,31 +147,39 @@ def _options(args: Sequence[str]) -> Options:
 
 
 def _jsonl(text: str, kind: str) -> Iterator[dict[str, Any]]:
-    for line_no, line in enumerate(text.split("\n"), 1):
+    yield from _read_rows(text.split("\n"), kind)
+
+
+def _read_rows(lines: Iterable[str], kind: str) -> Iterator[dict[str, Any]]:
+    for line_no, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
             row = json.loads(line)
         except ValueError:
             raise ValueError(f"{kind} line {line_no}: invalid JSON") from None
-        if not isinstance(row, dict) or not json_v2(row):
+        if not isinstance(row, dict) or not is_json_value(row):
             raise ValueError(f"{kind} line {line_no}: expected a JSON object")
         yield eval_from_json(row)
 
 
 def _cases(text: str, questions: Sequence[Question]) -> list[CompareCase]:
-    labels = {q.id: option_ids(q) for q in questions}
+    labels = {q.id: (isinstance(q, Noul), option_ids(q)) for q in questions}
     cases = {}
     for row in _jsonl(text, "cases"):
         case_id, expected = row.get("case_id"), row.get("expected")
         if not isinstance(case_id, str) or not case_id.strip() or case_id in cases or "input" not in row:
             raise ValueError("each case needs a unique caseId and input")
-        if expected is not None and (
-            not isinstance(expected, dict)
-            or not expected
-            or any(not isinstance(label, str) or label not in labels.get(id, ()) for id, label in expected.items())
-        ):
-            raise ValueError(f"case {case_id}: expected labels must use authored question and option IDs")
+        if expected is not None:
+            invalid = f"case {case_id}: expected labels must use authored question and option IDs"
+            if not isinstance(expected, dict) or not expected:
+                raise ValueError(invalid)
+            for question_id, label in expected.items():
+                is_noul, allowed = labels.get(question_id, (False, ()))
+                if is_noul and isinstance(label, bool):
+                    expected[question_id] = "yes" if label else "no"
+                elif not isinstance(label, str) or label not in allowed:
+                    raise ValueError(invalid)
         cases[case_id] = CompareCase(case_id, row["input"], expected)
     return list(cases.values())
 
@@ -200,7 +199,7 @@ def _recordings(text: str) -> dict[tuple[str, str, int], Recording]:
             or type(status) is not int
             or not 200 <= status <= 599
             or "body" not in row
-            or (status in _BODYLESS_STATUSES and row["body"] is not None)
+            or (status in BODYLESS_STATUSES and row["body"] is not None)
             or (
                 elapsed is not None and (type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0)
             )
@@ -213,7 +212,7 @@ def _recordings(text: str) -> dict[tuple[str, str, int], Recording]:
     return recordings
 
 
-def _comparison_adapters(value: object) -> tuple[AdapterV2, ...]:
+def _comparison_adapters(value: object) -> tuple[DecisionAdapter, ...]:
     if value is None:
         return default_ordered_adapters()
     if not isinstance(value, (list, tuple)) or any(
@@ -227,8 +226,8 @@ def _comparison_adapters(value: object) -> tuple[AdapterV2, ...]:
 
 
 def _targets(
-    decision: DefinitionV2, routing: RoutingPolicy, selection: str
-) -> list[tuple[RoutingTarget, DefinitionV2]]:
+    decision: ResolvedDefinition, routing: RoutingPolicy, selection: str
+) -> list[tuple[RoutingTarget, ResolvedDefinition]]:
     requested = [] if selection == "all" else [value.strip() for value in selection.split(",")]
 
     def matches(target: RoutingTarget, query: str) -> bool:
@@ -254,76 +253,86 @@ def _targets(
 
 
 @dataclass(frozen=True)
-class ReplayResponse:
-    status_code: int
-    body: object
-
-    @property
-    def headers(self) -> dict[str, str]:
-        return {"content-type": "application/json"}
-
-    async def aiter_bytes(self) -> AsyncIterator[bytes]:
-        if self.status_code not in _BODYLESS_STATUSES:
-            yield stringify(self.body).encode("utf-8")
-
-
-@dataclass(frozen=True)
 class ObservedResponse:
     status_code: int
     headers: Mapping[str, str]
     aiter_bytes: Callable[[], AsyncIterator[bytes]]
 
 
+@asynccontextmanager
+async def comparison_http(live: bool) -> AsyncIterator[httpx.AsyncClient | None]:
+    if not live:
+        yield None
+        return
+
+    import httpx
+
+    async with httpx.AsyncClient() as client:
+        yield client
+
+
 class TrialHttp:
-    def __init__(self, live: bool, recording: Recording | None) -> None:
-        self.live = live
-        self.recording = recording
+    def __init__(self, pool: httpx.AsyncClient) -> None:
+        self.pool = pool
         self.calls = 0
-        self.elapsed_ms = None if recording is None else recording.elapsed_ms
+        self.elapsed_ms: float | None = None
 
     @asynccontextmanager
     async def stream(self, method: str, url: str, **kwargs: Any) -> AsyncIterator[Any]:
-        recorded = self.recording
-        if not self.live and recorded is None:
-            raise RuntimeError("missing recording reached transport")
-        if recorded is not None:
-            self.calls += 1
-            yield ReplayResponse(recorded.status_code, recorded.body)
-            return
+        client = self.pool
+        # Trials can reuse a connection, but must never inherit response cookies.
+        client.cookies.clear()
+        self.calls += 1
+        started = perf_counter()
 
-        import httpx
+        def complete() -> None:
+            self.elapsed_ms = int((perf_counter() - started) * 1000 + 0.5)
 
-        async with httpx.AsyncClient() as client:
-            self.calls += 1
-            started = perf_counter()
+        async with client.stream(method, url, **kwargs) as response:
+            if response.status_code in BODYLESS_STATUSES:
+                complete()
+                yield response
+                return
 
-            def complete() -> None:
-                self.elapsed_ms = int((perf_counter() - started) * 1000 + 0.5)
+            async def consume() -> AsyncIterator[bytes]:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+                complete()
 
-            async with client.stream(method, url, **kwargs) as response:
-                if response.status_code in _BODYLESS_STATUSES:
-                    complete()
-                    yield response
-                    return
+            yield ObservedResponse(response.status_code, response.headers, consume)
 
-                async def consume() -> AsyncIterator[bytes]:
-                    async for chunk in response.aiter_bytes():
-                        yield chunk
-                    complete()
 
-                yield ObservedResponse(response.status_code, response.headers, consume)
+class PriceReference(TypedDict):
+    id: str
+    as_of: str
+    url: str
+
+
+class RequestRates(TypedDict):
+    currency: str | None
+    price_table: PriceReference | None
+    price_source: str | None
+    per_call: float | None
+    per_m_input_tokens: float | None
+    per_m_output_tokens: float | None
+
+
+class RequestCost(RequestRates):
+    amount: str | None
+    source: str | None
+    reason: str | None
 
 
 def _request_cost(
     policy: RoutingPolicy, tier_id: str, input_tokens: int | None, output_tokens: int | None
-) -> dict[str, Any]:
+) -> RequestCost:
     budget = None if isinstance(policy.cost, _Absent) else policy.cost
     table = None if budget is None else budget.prices
     rate = None if table is None else table.entries.get(tier_id)
     per_call = None if rate is None or isinstance(rate.per_call, _Absent) else rate.per_call
     input_rate = None if rate is None or isinstance(rate.per_m_input_tokens, _Absent) else rate.per_m_input_tokens
     output_rate = None if rate is None or isinstance(rate.per_m_output_tokens, _Absent) else rate.per_m_output_tokens
-    result = {
+    result: RequestRates = {
         "currency": rate.currency if rate is not None else None if budget is None else budget.currency,
         "price_table": None
         if table is None
@@ -341,7 +350,7 @@ def _request_cost(
     if rate is None:
         reason = "missing_price"
     elif per_call is not None:
-        amount, source = decimal_v2(per_call), "estimated_per_call"
+        amount, source = decimal(per_call), "estimated_per_call"
     elif input_tokens is None or output_tokens is None:
         reason = "missing_usage"
     elif (input_tokens > 0 and input_rate is None) or (output_tokens > 0 and output_rate is None):
@@ -349,7 +358,7 @@ def _request_cost(
     else:
         estimate = (input_tokens * (input_rate or 0) + output_tokens * (output_rate or 0)) / 1_000_000
         if math.isfinite(estimate):
-            amount, source = decimal_v2(estimate), "estimated_from_usage"
+            amount, source = decimal(estimate), "estimated_from_usage"
         else:
             reason = "unrepresentable_cost"
     return {
@@ -361,21 +370,21 @@ def _request_cost(
 
 
 def _questions(
-    decision: DefinitionV2, test: CompareCase, result: DecisionResult | None, family: Camp
+    decision: ResolvedDefinition, test: CompareCase, result: DecisionResult | None, family: Camp
 ) -> list[dict[str, Any]]:
     envelope = None if result is None else result.envelope
     outcomes = {} if envelope is None else {outcome.id: outcome for outcome in envelope.outcomes}
     questions = []
     for question in decision.questions:
-        if isinstance(question, BinaryQuestion):
+        if isinstance(question, Noul):
             labels = [
                 {"id": "yes", "description": None if question.criteria is None else question.criteria.yes},
                 {"id": "no", "description": None if question.criteria is None else question.criteria.no},
             ]
         else:
-            labels = to_json(question.options if isinstance(question, ChoiceQuestion) else question.levels)
+            labels = to_json(question.options if isinstance(question, Choice) else question.levels)
         outcome = outcomes.get(question.id)
-        checked = None if result is None else read_answer(result, question)
+        checked = checked_answer(outcome, question) if result is not None and result.ok else None
         answer = outcome.answer if outcome is not None and outcome.status != "refused" else None
         selected = None if checked is None else checked.selected_option_id
         expected = None if test.expected is None else test.expected.get(question.id)
@@ -405,19 +414,20 @@ def _questions(
 
 async def _trial(
     target: RoutingTarget,
-    decision: DefinitionV2,
+    decision: ResolvedDefinition,
     policy: RoutingPolicy,
     mode: Literal["dev", "prod"],
-    adapters: Sequence[AdapterV2],
+    adapters: Sequence[DecisionAdapter],
     case: CompareCase,
     repeat: int,
-    live: bool,
+    pool: httpx.AsyncClient | None,
     recording: Recording | None,
 ) -> dict[str, Any]:
     capability = target.capability
     assert capability is not None
     tier = target.tier_id
-    http = TrialHttp(live, recording)
+    live = pool is not None
+    http = TrialHttp(pool) if pool is not None else RecordedTransport(recording)
     result: DecisionResult | None = None
     try:
         client = UrimClient(
@@ -446,7 +456,7 @@ async def _trial(
         else:
             result = await client.decide(decision, deepcopy(case.input))
     except UrimError as exc:
-        result = FailureV2(False, None, ErrorV2(exc.type, exc.message), ())
+        result = DecisionFailure(False, None, DecisionError(exc.type, exc.message), ())
 
     questions = _questions(decision, case, result, capability.family)
     selected = {q["id"]: q["selected"] for q in questions if q["selected"] is not None}
@@ -538,15 +548,19 @@ def _ratio(part: int, whole: int) -> float | None:
 
 
 def _summarize_target(
-    target: RoutingTarget, rows: Sequence[dict[str, Any]], cases: Sequence[CompareCase], repeats: int
+    target: RoutingTarget, own: Sequence[dict[str, Any]], cases: Sequence[CompareCase], repeats: int
 ) -> dict[str, Any]:
     capability = target.capability
     assert capability is not None
-    own = [row for row in rows if row["target"] == target.tier_id]
+    by_case: dict[str, list[dict[str, Any]]] = {}
+    for row in own:
+        if row["complete"]:
+            by_case.setdefault(row["case_id"], []).append(row)
+
     counts = Counter(row["status"] for row in own)
     labeled_comparable = sum(row["match"] is not None for row in own)
     exact_matches = sum(row["match"] is True for row in own)
-    groups = ([row for row in own if row["case_id"] == case.case_id and row["complete"]] for case in cases)
+    groups = (by_case.get(case.case_id, []) for case in cases)
     complete = [group for group in groups if len(group) == repeats]
     varied = [
         group[0]["case_id"] for group in complete if any(row["observed"] != group[0]["observed"] for row in group)
@@ -599,7 +613,7 @@ def _summarize_cost(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             unknown += 1
         else:
             known += 1
-            totals[currency] = add_decimal_v2(totals.get(currency, "0"), amount)
+            totals[currency] = add_decimal(totals.get(currency, "0"), amount)
     return {
         "totals": [{"currency": currency, "amount": amount} for currency, amount in totals.items()],
         "known_requests": known,
@@ -607,13 +621,15 @@ def _summarize_cost(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _summarize_pair(left: str, right: str, rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    left_rows = [row for row in rows if row["target"] == left]
-    right_rows = [row for row in rows if row["target"] == right]
+def _summarize_pair(left: str, right: str, by_target: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    left_rows = by_target[left]
+    right_rows = by_target[right]
     disagreement, excluded, agreed_wrong = [], [], []
     cases = set()
     comparable = labeled = agreed_correct = 0
     for a, b in zip(left_rows, right_rows, strict=True):
+        if a["case_id"] != b["case_id"] or a["repeat"] != b["repeat"]:
+            raise ValueError("comparison trials are out of order")
         key = [a["case_id"], a["repeat"]]
         if not a["complete"] or not b["complete"]:
             excluded.append(key)
@@ -662,7 +678,7 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
     decision = getattr(module, "decision", None)
     if not isinstance(decision, OrderedDefinition):
         raise ValueError("decision module must export an ordered decision")
-    routing = RoutingPolicy.from_json(to_json(getattr(module, "routing", None)))
+    routing = RoutingPolicy._from_data(getattr(module, "routing", None))
     configured_mode = getattr(module, "client_mode", "dev")
     if configured_mode not in ("dev", "prod"):
         raise ValueError("invalid client_mode")
@@ -729,24 +745,25 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
 
     rows = []
     replay_started = perf_counter()
-    for repeat in range(1, options.repeats + 1):
-        for case in cases:
-            for target, authored in targets:
-                recorded = recordings.get((case.case_id, target.tier_id, repeat))
-                rows.append(
-                    await _trial(target, authored, routing, mode, adapters, case, repeat, options.live, recorded)
-                )
+    async with comparison_http(options.live) as pool:
+        for repeat in range(1, options.repeats + 1):
+            for case in cases:
+                for target, authored in targets:
+                    recorded = recordings.get((case.case_id, target.tier_id, repeat))
+                    rows.append(await _trial(target, authored, routing, mode, adapters, case, repeat, pool, recorded))
     replay_wall_ms = None if options.live else int((perf_counter() - replay_started) * 1000 + 0.5)
     counts = Counter(row["status"] for row in rows)
+    by_target = group_trials([target.tier_id for target, _ in targets], rows)
+
     summaries = [
         {
-            **_summarize_target(target, rows, cases, options.repeats),
-            "latency": latency_summary([row for row in rows if row["target"] == target.tier_id]),
+            **_summarize_target(target, by_target[target.tier_id], cases, options.repeats),
+            "latency": latency_summary(by_target[target.tier_id]),
         }
         for target, _ in targets
     ]
-    pairs = [_summarize_pair(a["id"], b["id"], rows) for a, b in combinations(listed, 2)]
-    actions = analyze_actions(rows, [target["id"] for target in listed], baseline, question.id, grader, rules)
+    pairs = [_summarize_pair(a["id"], b["id"], by_target) for a, b in combinations(listed, 2)]
+    actions = analyze_actions(by_target, baseline, question.id, grader, rules)
     summary = {
         "type": "summary",
         "planned": planned,
@@ -764,9 +781,13 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
         "targets": summaries,
         "pairs": pairs,
     }
-    io.write_text(options.out, "".join(stringify(eval_to_json(row)) + "\n" for row in (plan, *rows, summary)))
+    files: dict[str, Iterable[str]] = {}
     if options.markdown is not None:
-        write_markdown(io, options.markdown, options.out, transport_mode, rows, summary, routing.targets)
+        rendered = render_markdown(options.markdown, options.out, transport_mode, rows, summary, routing.targets)
+        files.update({name: (text,) for name, text in rendered.items()})
+
+    files[options.out] = (stringify(eval_to_json(row)) + "\n" for row in chain([plan], rows, [summary]))
+    io.publish(files)
     for target_summary in summaries:
         returned = ", ".join(
             f"{model['id'] or 'unknown'} ({model['trials']})" for model in target_summary["returned_models"]
@@ -834,19 +855,51 @@ def inspect_evaluation(args: Sequence[str], io: CliIo) -> int:
         raise ValueError("expected --report and --case")
     flags = dict(zip(args[::2], args[1::2], strict=True))
     case_id = flags["--case"]
-    rows = list(_jsonl(io.read_text(flags["--report"]), "report"))
-    plan = next((row for row in rows if row.get("type") == "plan"), None)
-    saved = [row for row in rows if row.get("type") == "trial" and row.get("case_id") == case_id]
-    if plan is None or not saved:
+
+    invalid = "expected one complete comparison with a plan, its trials and a final summary"
+    rows = _read_rows(io.read_lines(flags["--report"]), "report")
+    plan = next(rows, None)
+    if (
+        plan is None
+        or plan.get("type") != "plan"
+        or plan.get("mode") not in ("live", "replay")
+        or not isinstance(plan.get("evidence"), dict)
+        or not is_count(plan.get("planned"))
+    ):
+        raise ValueError(invalid)
+
+    saved = []
+    # The summary index is the number of preceding trial records.
+    for trials, row in enumerate(rows):
+        if row.get("type") == "summary":
+            if (
+                not is_count(row.get("planned"))
+                or row["planned"] != trials
+                or plan["planned"] != trials
+                or next(rows, None) is not None
+            ):
+                raise ValueError(invalid)
+            break
+
+        trial_id = row.get("case_id")
+        if row.get("type") != "trial" or not isinstance(trial_id, str) or not trial_id.strip():
+            raise ValueError(invalid)
+        if trial_id == case_id:
+            saved.append(row)
+    else:
+        raise ValueError(invalid)
+
+    if not saved:
         raise ValueError("case not present in a saved evaluation")
+
     io.out(
         stringify(
             eval_to_json(
                 {
                     "type": "saved_case",
                     "case_id": case_id,
-                    "evidence": plan.get("evidence"),
-                    "original_mode": plan.get("mode"),
+                    "evidence": plan["evidence"],
+                    "original_mode": plan["mode"],
                     "live_sends": 0,
                 }
             )

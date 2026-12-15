@@ -224,7 +224,7 @@ def test_reference_data(v):
 
 
 def test_legacy_reader_major_version_boundary():
-    legacy = json.loads((ROOT / "urim-ts/test/golden/envelope.v1.example.json").read_text())
+    legacy = json.loads((ROOT / "urim-ts/test/golden/envelope.example.json").read_text())
     assert read_envelope({**legacy, "extraFutureField": True})[0]
     ok, issues = read_envelope({**legacy, "envelope": "urim/2"})
     assert not ok and any(i.path == "envelope" for i in issues)

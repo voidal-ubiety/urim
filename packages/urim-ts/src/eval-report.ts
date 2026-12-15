@@ -1,7 +1,6 @@
 import { basename, dirname, join } from "node:path";
 
 import { sha256 } from "./canonical.ts";
-import type { CliIo } from "./cli.ts";
 import {
   inspectCommand,
   type ActionAnalysis,
@@ -177,8 +176,7 @@ function groupQuestions(rows: readonly Trial[]) {
   return groups.values();
 }
 
-export async function writeMarkdown(
-  io: CliIo,
+export function renderMarkdown(
   path: string,
   reportPath: string,
   mode: string,
@@ -186,6 +184,7 @@ export async function writeMarkdown(
   summary: Summary,
   configured: readonly { provider: string | undefined; tierId: string }[],
 ) {
+  const files = new Map<string, string>();
   const legend = markers(summary.targets, configured);
   const lines = [
     "# Provider comparison",
@@ -211,7 +210,7 @@ export async function writeMarkdown(
     "The marker and model key identify the configured target. Returned models and resolved revisions are shown per trial. Categorical selections are listed in the tables.",
     "",
   ];
-  const writeChart = async (
+  const addChart = (
     id: string,
     points: Point[],
     xAxis: string,
@@ -219,7 +218,7 @@ export async function writeMarkdown(
     yMax: number,
   ) => {
     const image = `${basename(path)}.${id}.svg`;
-    await io.writeText(join(dirname(path), image), scatter(points, xAxis, yAxis, yMax));
+    files.set(join(dirname(path), image), scatter(points, xAxis, yAxis, yMax));
     lines.push(`![${text(xAxis)} vs. ${text(yAxis)}](<${encodeURIComponent(image)}>)`, "");
   };
 
@@ -251,7 +250,7 @@ export async function writeMarkdown(
   }
   let datasetIndex = 0;
   for (const [currency, points] of dataset) {
-    await writeChart(
+    addChart(
       `dataset-${++datasetIndex}`,
       points,
       costAxis(currency),
@@ -389,7 +388,7 @@ export async function writeMarkdown(
       byCurrency.set(cost.currency, points);
     }
     for (const [currency, points] of byCurrency) {
-      await writeChart(
+      addChart(
         `scatter-${++chart}`,
         points,
         `Estimated request cost (${currency})`,
@@ -508,5 +507,6 @@ export async function writeMarkdown(
       ]),
     ),
   );
-  await io.writeText(path, lines.join("\n") + "\n");
+  files.set(path, lines.join("\n") + "\n");
+  return files;
 }

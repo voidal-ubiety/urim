@@ -1,4 +1,4 @@
-// C: plan-then-execute. The plan is data; the loop (slice 2) only carries it out.
+// Build the plan before dispatch so no reply can change a pre-call estimate.
 import { FAILOVER_TYPES, type ErrorType } from "./errors.ts";
 import { deepFreeze } from "./freeze.ts";
 import { encodeRequest } from "./camps/index.ts";
@@ -21,7 +21,7 @@ export const estimateInputTokens = (req: WireRequest): number =>
 type Estimate = Pick<PlanStep, "estimatedCost" | "costSource" | "estimatedInputTokens">;
 const UNKNOWN: Estimate = { estimatedCost: null, costSource: null };
 
-/** Flat perCall wins; else tokens-from-request x dated price; else unknown (never skipped, D5). Never uses a reply. */
+/** Prefer the per-call price, then a token estimate. Missing prices leave the cost unknown. */
 const estimateCost = (def: Definition, tier: Tier, opts: PlanOptions): Estimate => {
   const entry = opts.prices?.entries[tier.id];
   if (entry === undefined) return UNKNOWN;

@@ -34,7 +34,7 @@ def test_emitted_contracts_are_camel():
 
 
 def test_golden_and_shared_vectors_are_camel():
-    assert snake_keys(load(TS / "test" / "golden" / "envelope.v1.example.json")) == []
+    assert snake_keys(load(TS / "test" / "golden" / "envelope.example.json")) == []
     client = load(SHARED / "client.vectors.json")
     assert [k for v in client for k in snake_keys([v.get("expected"), v.get("settled"), v.get("lock")])] == []
     assert [k for v in load(SHARED / "lock.vectors.json") for k in snake_keys(v["input"])] == []

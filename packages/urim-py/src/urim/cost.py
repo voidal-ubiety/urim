@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
-from .boundary import json_name, to_json
+from .boundary import json_name
 from .canonical import canonicalize
-from .decision_types import CompiledRequestV2, CostEstimateV2, CostPolicyV2, CostTraceV2
+from .decision_types import CompiledRequest, CostPolicy, CostTrace, DecisionCostEstimate
 from .plan import estimate_input_tokens
-from .types import ABSENT, PriceTable, PriceTableRef, WireRequest
+from .types import ABSENT, PriceEntry, PriceTable, PriceTableRef, WireRequest
+from .validation import is_count
 
 
 def _parts(s: str) -> tuple[int, int]:
@@ -26,7 +27,7 @@ def _decimal(n: int, scale: int) -> str:
     return s.rstrip("0").rstrip(".") if "." in s else s
 
 
-def decimal_v2(n: float) -> str:
+def decimal(n: float) -> str:
     mantissa, _, exp = canonicalize(n).lower().partition("e")
     a, _, b = mantissa.partition(".")
     scale = len(b) - int(exp or "0")
@@ -34,21 +35,21 @@ def decimal_v2(n: float) -> str:
     return _decimal(units * 10 ** (-scale), 0) if scale < 0 else _decimal(units, scale)
 
 
-def add_decimal_v2(a: str, b: str) -> str:
+def add_decimal(a: str, b: str) -> str:
     x, m = _parts(a)
     y, n = _parts(b)
     s = max(m, n)
     return _decimal(x * 10 ** (s - m) + y * 10 ** (s - n), s)
 
 
-def over_decimal_v2(a: str, b: str) -> bool:
+def over_decimal(a: str, b: str) -> bool:
     x, m = _parts(a)
     y, n = _parts(b)
     s = max(m, n)
     return bool(x * 10 ** (s - m) > y * 10 ** (s - n))
 
 
-def is_decimal_v2(v: Any) -> bool:
+def is_decimal(v: Any) -> bool:
     return isinstance(v, str) and len(v) <= 1024 and re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?", v) is not None
 
 
@@ -56,67 +57,67 @@ def _money(v: Any) -> bool:
     return bool(type(v) in (int, float) and math.isfinite(v) and v >= 0)
 
 
-def _count(v: Any) -> bool:
-    return bool(type(v) in (int, float) and math.isfinite(v) and v >= 0 and v <= 2**53 - 1 and int(v) == v)
+_COST_FIELDS = frozenset(json_name(f.name) for f in fields(CostPolicy))
+_TABLE_FIELDS = frozenset(json_name(f.name) for f in fields(PriceTable))
+_ENTRY_FIELDS = frozenset(json_name(f.name) for f in fields(PriceEntry))
 
 
-def valid_cost_policy_v2(p: Any) -> bool:
-    if (
-        not isinstance(p, CostPolicyV2)
-        or p.mode not in ("per_attempt_estimate", "total_estimated_exposure")
-        or not _money(p.max_cost)
-        or not isinstance(p.currency, str)
-        or not p.currency
-    ):
+def _valid_price_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict) or not entry.keys() <= _ENTRY_FIELDS:
         return False
-    if p.prices is None:
-        return True
-    if not isinstance(p.prices, PriceTable):
-        return False
-    t = to_json(p.prices)
+    currency = entry.get("currency")
+    source = entry.get("source")
+    per_call = json_name("per_call")
     return (
-        all(isinstance(t.get(k), str) and t[k] for k in ("id", json_name("as_of"), "url"))
-        and isinstance(t.get("entries"), dict)
+        isinstance(currency, str)
+        and bool(currency)
+        and (source is None or isinstance(source, str))
+        and (per_call not in entry or _money(entry[per_call]))
         and all(
-            isinstance(e, dict)
-            and isinstance(e.get("currency"), str)
-            and bool(e["currency"])
-            and all(
-                k
-                in (
-                    "currency",
-                    json_name("per_call"),
-                    json_name("per_m_input_tokens"),
-                    json_name("per_m_output_tokens"),
-                    "source",
-                )
-                for k in e
-            )
-            and (json_name("per_call") not in e or _money(e[json_name("per_call")]))
-            and all(
-                k not in e or e[k] is None or _money(e[k])
-                for k in (json_name("per_m_input_tokens"), json_name("per_m_output_tokens"))
-            )
-            and ("source" not in e or e["source"] is None or isinstance(e["source"], str))
-            for e in t["entries"].values()
+            entry.get(key) is None or _money(entry[key])
+            for key in (json_name("per_m_input_tokens"), json_name("per_m_output_tokens"))
         )
     )
 
 
-def estimate_cost_v2(c: CompiledRequestV2, p: CostPolicyV2) -> CostEstimateV2:
+def valid_cost_data(cost: Any) -> bool:
+    """Check routing prices before conversion can discard an unrecognized rate."""
+    if (
+        not isinstance(cost, dict)
+        or not cost.keys() <= _COST_FIELDS
+        or cost.get("mode") not in ("per_attempt_estimate", "total_estimated_exposure")
+        or not _money(cost.get(json_name("max_cost")))
+        or not isinstance(cost.get("currency"), str)
+        or not cost["currency"]
+    ):
+        return False
+
+    table = cost.get("prices")
+    if table is None:
+        return True
+    return (
+        isinstance(table, dict)
+        and table.keys() == _TABLE_FIELDS
+        and all(isinstance(table[k], str) and table[k] for k in ("id", json_name("as_of"), "url"))
+        and isinstance(table["entries"], dict)
+        and all(_valid_price_entry(entry) for entry in table["entries"].values())
+    )
+
+
+def estimate_decision_cost(c: CompiledRequest, p: CostPolicy) -> DecisionCostEstimate:
     table = p.prices
     entry = None if table is None else table.entries.get(c.wire.tier_id)
     ref = None if table is None else PriceTableRef(table.id, table.as_of, table.url)
     source = None if entry is None or entry.source is ABSENT else entry.source
     if entry is None:
-        return CostEstimateV2(None, None, "missing_price", ref, source, None)
+        return DecisionCostEstimate(None, None, "missing_price", ref, source, None)
     if entry.currency != p.currency:
-        return CostEstimateV2(None, None, "currency_mismatch", ref, source, None)
+        return DecisionCostEstimate(None, None, "currency_mismatch", ref, source, None)
     if entry.per_call is not ABSENT:
-        return CostEstimateV2(decimal_v2(entry.per_call), "per_call", None, ref, source, None)
+        return DecisionCostEstimate(decimal(entry.per_call), "per_call", None, ref, source, None)
     rate = entry.per_m_input_tokens
     if rate is ABSENT or rate is None:
-        return CostEstimateV2(None, None, "unknown_input_price", ref, source, None)
+        return DecisionCostEstimate(None, None, "unknown_input_price", ref, source, None)
     w = c.wire
     size = estimate_input_tokens(
         WireRequest(
@@ -127,25 +128,25 @@ def estimate_cost_v2(c: CompiledRequestV2, p: CostPolicyV2) -> CostEstimateV2:
             body=w.body,
         )
     )
-    n, scale = _parts(decimal_v2(rate))
-    return CostEstimateV2(_decimal(n * size, scale + 6), "estimated_pre_call", None, ref, source, size)
+    n, scale = _parts(decimal(rate))
+    return DecisionCostEstimate(_decimal(n * size, scale + 6), "estimated_pre_call", None, ref, source, size)
 
 
 @dataclass(frozen=True)
-class ExposureStateV2:
+class ExposureState:
     reserved: str = "0"
     unknown: int = 0
 
 
-def admit_cost_v2(p: CostPolicyV2, e: CostEstimateV2, s: ExposureStateV2) -> bool:
-    return e.estimate is None or not over_decimal_v2(
-        add_decimal_v2(s.reserved, e.estimate) if p.mode == "total_estimated_exposure" else e.estimate,
-        decimal_v2(p.max_cost),
+def admit_cost(p: CostPolicy, e: DecisionCostEstimate, s: ExposureState) -> bool:
+    return e.estimate is None or not over_decimal(
+        add_decimal(s.reserved, e.estimate) if p.mode == "total_estimated_exposure" else e.estimate,
+        decimal(p.max_cost),
     )
 
 
-def cost_trace_v2(p: CostPolicyV2, e: CostEstimateV2, s: ExposureStateV2, started: bool) -> CostTraceV2:
-    return CostTraceV2(
+def cost_trace(p: CostPolicy, e: DecisionCostEstimate, s: ExposureState, started: bool) -> CostTrace:
+    return CostTrace(
         e.estimate,
         e.source,
         e.reason,
@@ -154,16 +155,16 @@ def cost_trace_v2(p: CostPolicyV2, e: CostEstimateV2, s: ExposureStateV2, starte
         e.input_bytes,
         p.mode,
         p.currency,
-        decimal_v2(p.max_cost),
+        decimal(p.max_cost),
         s.reserved,
-        add_decimal_v2(s.reserved, e.estimate) if started and e.estimate is not None else s.reserved,
+        add_decimal(s.reserved, e.estimate) if started and e.estimate is not None else s.reserved,
         s.unknown,
         s.unknown + int(started and e.estimate is None),
         "unknown" if started else "not_dispatched",
     )
 
 
-def cost_trace_ok_v2(v: Any) -> bool:
+def cost_trace_ok(v: Any) -> bool:
     names = [
         "mode",
         "currency",
@@ -187,8 +188,8 @@ def cost_trace_ok_v2(v: Any) -> bool:
         r["mode"] not in ("per_attempt_estimate", "total_estimated_exposure")
         or not isinstance(r["currency"], str)
         or not r["currency"]
-        or not all(is_decimal_v2(r[k]) for k in ("limit", "reserved_before", "reserved_after"))
-        or not all(_count(r[k]) for k in ("unknown_before", "unknown_after"))
+        or not all(is_decimal(r[k]) for k in ("limit", "reserved_before", "reserved_after"))
+        or not all(is_count(r[k]) for k in ("unknown_before", "unknown_after"))
         or r["billing"] not in ("unknown", "not_dispatched")
     ):
         return False
@@ -196,7 +197,7 @@ def cost_trace_ok_v2(v: Any) -> bool:
     started = r["billing"] == "unknown"
     if known:
         if (
-            not is_decimal_v2(r["estimate"])
+            not is_decimal(r["estimate"])
             or r["source"] not in ("per_call", "estimated_pre_call")
             or r["reason"] is not None
         ):
@@ -210,18 +211,18 @@ def cost_trace_ok_v2(v: Any) -> bool:
     ):
         return False
     if (r["price_source"] is not None and not isinstance(r["price_source"], str)) or (
-        r["input_bytes"] is not None and not _count(r["input_bytes"])
+        r["input_bytes"] is not None and not is_count(r["input_bytes"])
     ):
         return False
     if (known and table is None) or (r["source"] == "estimated_pre_call" and r["input_bytes"] is None):
         return False
-    after = add_decimal_v2(r["reserved_before"], r["estimate"]) if started and known else r["reserved_before"]
+    after = add_decimal(r["reserved_before"], r["estimate"]) if started and known else r["reserved_before"]
     return (
         r["reserved_after"] == after
         and r["unknown_after"] == r["unknown_before"] + int(started and not known)
         and (
             not started
             or not known
-            or not over_decimal_v2(after if r["mode"] == "total_estimated_exposure" else r["estimate"], r["limit"])
+            or not over_decimal(after if r["mode"] == "total_estimated_exposure" else r["estimate"], r["limit"])
         )
     )

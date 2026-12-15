@@ -1,4 +1,4 @@
-"""C: registry -> tier constants (design §3.1), mirroring urim-ts src/providers.ts. The repo registry is EXAMPLE DATA.
+"""Validate registry data and emit tier constants for either language.
 
 The registry stays plain JSON data (it is read, checked and turned into source text, never used as objects), so its
 camelCase member is named through ``json_name`` like every other wire key.
@@ -11,11 +11,87 @@ from collections.abc import Mapping
 from typing import Any
 
 from .boundary import json_name
+from .descriptors import inactive_model_reason
 from .jsonfmt import js_string, stringify
 
 _CAMPS = frozenset({"systemone", "decisions"})
 _QTYPES = frozenset({"noul", "choice", "score"})
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_RESERVED = frozenset(
+    [
+        "False",
+        "None",
+        "True",
+        "Object",
+        "__debug__",
+        "arguments",
+        "as",
+        "assert",
+        "async",
+        "await",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "debugger",
+        "def",
+        "default",
+        "del",
+        "delete",
+        "do",
+        "elif",
+        "else",
+        "enum",
+        "eval",
+        "except",
+        "export",
+        "extends",
+        "false",
+        "finally",
+        "for",
+        "from",
+        "function",
+        "global",
+        "if",
+        "implements",
+        "import",
+        "in",
+        "instanceof",
+        "interface",
+        "is",
+        "lambda",
+        "let",
+        "new",
+        "nonlocal",
+        "not",
+        "null",
+        "or",
+        "and",
+        "package",
+        "pass",
+        "private",
+        "protected",
+        "public",
+        "raise",
+        "return",
+        "static",
+        "super",
+        "switch",
+        "this",
+        "throw",
+        "tier",
+        "true",
+        "try",
+        "typeof",
+        "var",
+        "void",
+        "while",
+        "with",
+        "yield",
+    ]
+)
 _QT = json_name("question_types")
 
 
@@ -24,7 +100,10 @@ def _pascal(s: str) -> str:
 
 
 def constant_name(model: str, version: str) -> str:
-    return f"{_pascal(model)}_{re.sub(r'[^A-Za-z0-9]', '_', version)}"
+    name = _pascal(model)
+    if name[:1].isdigit():
+        name = "_" + name
+    return f"{name}_{re.sub(r'[^A-Za-z0-9]', '_', version)}"
 
 
 def parse_registry(v: Any) -> Mapping[str, Any]:
@@ -40,21 +119,38 @@ def parse_registry(v: Any) -> Mapping[str, Any]:
         and isinstance(v.get("providers"), list)
     ):
         raise fail("needs {notice, example, providers[]}")
+    namespaces: set[str] = set()
     for p in v["providers"]:
+        if not isinstance(p, dict):
+            raise fail("bad provider")
         if not (
             isinstance(p.get("provider"), str)
-            and isinstance(p.get("namespace"), str)
-            and _IDENT.match(p["namespace"])
-            and p.get("camp") in _CAMPS
+            and isinstance(p.get("camp"), str)
+            and p["camp"] in _CAMPS
             and isinstance(p.get("models"), list)
         ):
             raise fail(f"bad provider {p.get('provider')}")
-        names = [constant_name(m["model"], m["version"]) for m in p["models"]]
-        if len(set(names)) != len(names):
-            raise fail(f"duplicate constant in {p['namespace']}")
+
+        namespace = p.get("namespace")
+        if not isinstance(namespace, str) or not _IDENT.fullmatch(namespace) or namespace in _RESERVED:
+            raise fail(f"invalid namespace {namespace}")
+        if namespace in namespaces:
+            raise fail(f"duplicate namespace {namespace}")
+        namespaces.add(namespace)
+
+        names: set[str] = set()
         for m in p["models"]:
-            if not all(q in _QTYPES for q in m[_QT]):
+            if not isinstance(m, dict) or not isinstance(m.get("model"), str) or not isinstance(m.get("version"), str):
+                raise fail("bad model")
+            if not isinstance(m.get(_QT), list) or not all(isinstance(q, str) and q in _QTYPES for q in m[_QT]):
                 raise fail(f"bad questionTypes for {m['model']}")
+
+            if reason := inactive_model_reason(p["provider"], m["model"]):
+                raise fail(reason)
+            name = constant_name(m["model"], m["version"])
+            if name in names:
+                raise fail(f"duplicate constant in {namespace}")
+            names.add(name)
     return v
 
 
@@ -67,7 +163,11 @@ def _header(r: Mapping[str, Any], source: str, comment: str) -> list[str]:
 
 def generate_providers_ts(r: Mapping[str, Any], *, source: str, import_from: str | None = None) -> str:
     """Byte-identical to urim-ts generateProviders."""
-    lines = [*_header(r, source, "//"), f'import {{ tier }} from "{import_from or "./define.ts"}";', ""]
+    lines = [
+        *_header(r, source, "//"),
+        f"import {{ tier }} from {js_string(import_from if import_from is not None else '@voidal-ubiety/urim')};",
+        "",
+    ]
     for p in r["providers"]:
         lines.append(f"export const {p['namespace']} = Object.freeze({{")
         for m in p["models"]:
@@ -85,11 +185,13 @@ def generate_providers_py(r: Mapping[str, Any], *, source: str, import_from: str
     lines = [*_header(r, source, "#"), f"from {import_from or 'urim'} import tier", ""]
     for p in r["providers"]:
         lines += ["", f"class {p['namespace']}:"]
+        if not p["models"]:
+            lines.append("    pass")
         for m in p["models"]:
             qts = ", ".join(js_string(q) for q in m[_QT])
             lines.append(
                 f"    {constant_name(m['model'], m['version'])} = tier(provider={js_string(p['provider'])}, "
                 f"model={js_string(m['model'])}, version={js_string(m['version'])}, "
-                f"camp={js_string(p['camp'])}, question_types=({qts},))"
+                f"camp={js_string(p['camp'])}, question_types=({qts}{',' if qts else ''}))"
             )
     return "\n".join(lines) + "\n"

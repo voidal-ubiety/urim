@@ -1,5 +1,6 @@
 """Check the CLI entry points of packages installed in a clean environment."""
 
+import json
 import os
 import subprocess
 import sys
@@ -51,6 +52,47 @@ def check_cli(command: list[str], work: Path) -> bytes:
     output = (work / "out/providers.ts").read_bytes()
     assert b'from "@voidal-ubiety/urim"' in output and b"Jev_1_14_0" in output, output
 
+    lifecycle = json.loads(Path(__file__).with_name("model-lifecycle.json").read_bytes())
+    for provider, model, hint in lifecycle["inactive"]:
+        data = json.loads(registry.read_bytes())
+        row = data["providers"][0]
+        row["provider"] = provider
+        row["models"][0]["model"] = model
+        data["providers"] = [row]
+        (work / "inactive.json").write_text(json.dumps(data))
+        result = run("providers", "--registry", "inactive.json", "--out", "inactive.ts")
+        assert result.returncode == 1 and hint in result.stderr, (model, result)
+        assert not (work / "inactive.ts").exists()
+
+    (work / "inactive.json").unlink()
+
+    # Use temporary copies. An output alias must never truncate the source registry.
+    source = work / "registry.json"
+    link = work / "out/alias.ts"
+    for kind in ("same", "symlink", "hardlink"):
+        if kind == "symlink":
+            link.symlink_to(source)
+        elif kind == "hardlink":
+            link.hardlink_to(source)
+        target = "./registry.json" if kind == "same" else "out/alias.ts"
+        result = run("providers", "--registry", "registry.json", "--out", target)
+        assert result.returncode == 1 and not result.stdout, (kind, result)
+        assert source.read_bytes() == registry.read_bytes()
+        if kind != "same":
+            assert link.samefile(source)
+            link.unlink()
+
+    # Resolve the directory link before applying "..", as the filesystem does.
+    nested = work / "out/nested"
+    nested.mkdir()
+    directory_link = work / "nested-link"
+    directory_link.symlink_to(nested, target_is_directory=True)
+    result = run("providers", "--registry", "out/../registry.json", "--out", "nested-link/../../registry.json")
+    assert result.returncode == 1 and not result.stdout, result
+    assert source.read_bytes() == registry.read_bytes()
+    directory_link.unlink()
+
+    assert not list(work.rglob(".urim-*"))
     for args in (
         ("emit", "unreadable-decision", "--out", "retired"),
         (

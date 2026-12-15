@@ -1,51 +1,55 @@
-"""urim (Python port). Same canonical JSON, hashes and envelope as the TypeScript port."""
+"""Define questions with define_decision, then use UrimClient with a RoutingPolicy.
 
-from .answer import QuestionAnswer, read_answer
+UrimRegistration binds an ordinary definition and its lock to the client's policy.
+The advanced create_policy_client API accepts policy per call and in PolicyBoundRegistration.
+For stored data, use read_decision_envelope for ordered results and read_envelope
+for historical urim/1 records.
+"""
+
+from .answer import QuestionAnswer, read_answer, read_boolean
 from .camps import decode_reply, encode_request, request_id_of
 from .canonical import canonicalize, sha256
 from .classify import classify_reply, classify_vendor_reply
 from .client import Client, create_client
 from .cuts import resolve_cuts
-from .decision_definition import CompactTier, DefinitionV2, OrderedDefinition, define_decision_v2
-
-# Explicit opt-in response boundary; existing client methods remain urim/1.
+from .decision_definition import CompactTier, OrderedDefinition, ResolvedDefinition, define_resolved_decision
 from .decision_flow import DecisionFlow, FlowBranch, FlowPlan, FlowResult, FlowStep, define_decision_flow
 from .decision_types import (
-    AttemptV2,
     CapabilityProfile,
-    CompiledRequestV2,
-    CompileResultV2,
-    CostEstimateV2,
-    CostPolicyV2,
-    CostTraceV2,
+    CompiledRequest,
+    CompileResult,
+    CostPolicy,
+    CostTrace,
+    DecisionAttempt,
+    DecisionCostEstimate,
     DecisionEnvelope,
+    DecisionFallback,
+    DecisionRequest,
     DecisionResult,
+    DecisionTiming,
     ExecutionPlan,
     FailureBranch,
-    FallbackV2,
-    MetricAssessmentV2,
-    MetricCutoffV2,
+    MetricAssessment,
+    MetricCutoff,
     PlanStep,
     QuestionOutcome,
-    RequestV2,
-    TimingV2,
 )
 from .define import choice, define_decision, noul, score, threshold, tier
-from .descriptors import DESCRIPTORS, GENERIC_ERRORS, Provider, descriptor_for, model_spec_for
+from .descriptors import DESCRIPTORS, GENERIC_ERRORS, Provider, decision_models, descriptor_for, model_spec_for
 from .emit import emit
 from .envelope import build_envelope
 from .envelope_read import read_envelope
 from .envelope_reader import read_decision_envelope
 from .errors import FAILOVER_TYPES, ErrorCode, FailureReason, Issue, UrimError
-from .execution import AdapterV2, ClientV2, RegistrationV2, SettledV2, create_client_v2
+from .execution import DecisionAdapter, PolicyBoundRegistration, PolicyClient, SettledDecision, create_policy_client
 from .execution_lock import (
-    AdapterRevisionV2,
-    EmittedV2,
+    AdapterRevision,
+    EmittedExecution,
     ExecutionLock,
     HookIds,
-    RuntimeBindingsV2,
+    RuntimeBindings,
     create_execution_lock,
-    emit_v2,
+    emit_execution,
     parse_execution_lock,
     serialize_execution_lock,
     validate_execution_lock,
@@ -54,17 +58,20 @@ from .fit import estimate_fit_cost, parse_cases, run_fit
 from .lock import parse_lock, serialize_lock
 from .ordered_client import UrimClient, UrimRegistration
 from .plan import estimate_input_tokens, explain, next_step, plan_attempts
-from .quality import evaluate_quality_v2
+from .quality import evaluate_quality
 from .question import (
     BinaryCriteria,
     BinaryQuestion,
+    Choice,
     ChoiceQuestion,
+    Noul,
     OrdinalQuestion,
     Question,
     QuestionOption,
+    Score,
 )
-from .request import compile_request_v2
-from .response import build_result_v2, decode_reply_v2
+from .request import compile_request
+from .response import build_decision_result, decode_decision_reply
 from .routing import RoutingFallback, RoutingPolicy, RoutingRule, RoutingSelection, RoutingTarget
 from .schema import json_schema_adapter, pydantic_schema
 from .types import CONFIDENCE_RULE, Objective
@@ -78,12 +85,12 @@ from .vocabulary import (
     CapabilityProfileVersion,
     CapabilitySupport,
     ClientMode,
-    ConfidenceFormulaV2,
     ConfidenceOrigin,
     CostEstimateReason,
     CostEstimateSource,
     CostMode,
     CutSource,
+    DecisionConfidenceFormula,
     FallbackDisposition,
     LegacyConfidenceFormula,
     LegacyQuestionType,
@@ -104,143 +111,138 @@ __all__ = [
     "DESCRIPTORS",
     "FAILOVER_TYPES",
     "GENERIC_ERRORS",
+    "AbstentionReason",
+    "AcceptanceMode",
+    "AcceptanceStatus",
+    "AdapterRevision",
+    "AssessmentReason",
+    "AttemptOutcome",
+    "BillingStatus",
+    "BinaryCriteria",
+    "BinaryQuestion",
+    "CapabilityProfile",
+    "CapabilityProfileVersion",
+    "CapabilitySupport",
+    "Choice",
+    "ChoiceQuestion",
     "Client",
+    "ClientMode",
+    "CompactTier",
+    "CompileResult",
+    "CompiledRequest",
+    "ConfidenceOrigin",
+    "CostEstimateReason",
+    "CostEstimateSource",
+    "CostMode",
+    "CostPolicy",
+    "CostTrace",
+    "CutSource",
+    "DecisionAdapter",
+    "DecisionAttempt",
+    "DecisionConfidenceFormula",
+    "DecisionCostEstimate",
+    "DecisionEnvelope",
+    "DecisionFallback",
+    "DecisionFlow",
+    "DecisionRequest",
+    "DecisionResult",
+    "DecisionTiming",
+    "EmittedExecution",
     "ErrorCode",
+    "ExecutionLock",
+    "ExecutionPlan",
+    "FailureBranch",
     "FailureReason",
+    "FallbackDisposition",
+    "FlowBranch",
+    "FlowPlan",
+    "FlowResult",
+    "FlowStep",
+    "HookIds",
     "Issue",
+    "LegacyConfidenceFormula",
+    "LegacyQuestionType",
+    "LegacySettlementOutcome",
+    "MetricAssessment",
+    "MetricCutoff",
+    "NativeCamp",
+    "Noul",
     "Objective",
+    "OrderedDefinition",
+    "OrdinalQuestion",
+    "OutcomeStatus",
+    "PlanAction",
+    "PlanStep",
+    "PolicyBoundRegistration",
+    "PolicyClient",
+    "Provider",
+    "QualityMetric",
+    "Question",
+    "QuestionAnswer",
+    "QuestionKind",
+    "QuestionOption",
+    "QuestionOutcome",
+    "ReportedCostSource",
+    "RequestAdapterRevision",
+    "ResolvedDefinition",
+    "RoutingFallback",
+    "RoutingPolicy",
+    "RoutingRule",
+    "RoutingSelection",
+    "RoutingTarget",
+    "RuntimeBindings",
+    "Score",
+    "SettledDecision",
+    "TierRole",
+    "TimeoutScope",
+    "UrimClient",
     "UrimError",
+    "UrimRegistration",
+    "build_decision_result",
     "build_envelope",
     "canonicalize",
     "choice",
     "classify_reply",
     "classify_vendor_reply",
+    "compile_request",
     "create_client",
+    "create_execution_lock",
+    "create_policy_client",
+    "decision_models",
+    "decode_decision_reply",
     "decode_reply",
     "define_decision",
+    "define_decision_flow",
+    "define_resolved_decision",
     "descriptor_for",
     "emit",
+    "emit_execution",
     "encode_request",
     "estimate_fit_cost",
     "estimate_input_tokens",
+    "evaluate_quality",
     "explain",
     "json_schema_adapter",
     "model_spec_for",
     "next_step",
     "noul",
     "parse_cases",
+    "parse_execution_lock",
     "parse_lock",
     "plan_attempts",
     "pydantic_schema",
+    "read_answer",
+    "read_boolean",
+    "read_decision_envelope",
     "read_envelope",
     "request_id_of",
     "resolve_cuts",
     "run_fit",
     "score",
+    "serialize_execution_lock",
     "serialize_lock",
     "sha256",
     "threshold",
     "tier",
-]
-
-__all__ += [
-    "CapabilityProfile",
-    "CompileResultV2",
-    "CompiledRequestV2",
-    "DecisionEnvelope",
-    "DefinitionV2",
-    "RequestV2",
-    "build_result_v2",
-    "compile_request_v2",
-    "decode_reply_v2",
-    "define_decision_v2",
-    "read_decision_envelope",
-]
-
-
-__all__ += [
-    "AdapterV2",
-    "AttemptV2",
-    "ClientV2",
-    "CostEstimateV2",
-    "CostPolicyV2",
-    "CostTraceV2",
-    "FallbackV2",
-    "MetricAssessmentV2",
-    "MetricCutoffV2",
-    "RoutingTarget",
-    "SettledV2",
-    "TimingV2",
-    "create_client_v2",
-    "evaluate_quality_v2",
-]
-
-
-__all__ += [
-    "AdapterRevisionV2",
-    "EmittedV2",
-    "ExecutionLock",
-    "HookIds",
-    "RegistrationV2",
-    "RuntimeBindingsV2",
-    "create_execution_lock",
-    "emit_v2",
-    "parse_execution_lock",
-    "serialize_execution_lock",
     "validate_execution_lock",
 ]
-
-__all__ += [
-    "AbstentionReason",
-    "AcceptanceMode",
-    "AcceptanceStatus",
-    "AssessmentReason",
-    "AttemptOutcome",
-    "BillingStatus",
-    "CapabilityProfileVersion",
-    "CapabilitySupport",
-    "ClientMode",
-    "CompactTier",
-    "ConfidenceFormulaV2",
-    "ConfidenceOrigin",
-    "CostEstimateReason",
-    "CostEstimateSource",
-    "CostMode",
-    "CutSource",
-    "FallbackDisposition",
-    "LegacyConfidenceFormula",
-    "LegacyQuestionType",
-    "LegacySettlementOutcome",
-    "NativeCamp",
-    "OrderedDefinition",
-    "OutcomeStatus",
-    "PlanAction",
-    "Provider",
-    "QualityMetric",
-    "QuestionKind",
-    "ReportedCostSource",
-    "RequestAdapterRevision",
-    "RoutingFallback",
-    "RoutingPolicy",
-    "RoutingRule",
-    "RoutingSelection",
-    "TierRole",
-    "TimeoutScope",
-    "UrimClient",
-    "UrimRegistration",
-]
-
-__all__ += ["DecisionResult", "ExecutionPlan", "FailureBranch", "PlanStep", "QuestionOutcome"]
-
-__all__ += [
-    "BinaryCriteria",
-    "BinaryQuestion",
-    "ChoiceQuestion",
-    "OrdinalQuestion",
-    "Question",
-    "QuestionAnswer",
-    "QuestionOption",
-    "read_answer",
-]
-
-__all__ += ["DecisionFlow", "FlowBranch", "FlowPlan", "FlowResult", "FlowStep", "define_decision_flow"]

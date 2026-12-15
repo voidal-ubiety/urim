@@ -17,6 +17,7 @@ from typing import Any, Literal, cast
 
 from .camps import decode_reply, encode_request, request_id_of
 from .cuts import resolve_cuts
+from .descriptors import inactive_model_reason
 from .emit import emit
 from .envelope import build_envelope
 from .errors import UrimError
@@ -297,6 +298,9 @@ class Client:
             pins()
         except UrimError as pin_error:
             return fail(pin_error, [])
+        for tier in d.tiers:
+            if reason := inactive_model_reason(tier.provider, tier.model):
+                return fail(UrimError("invalid_definition", reason, tier=tier.id), [])
         parsed = d.input.parse(input)
         if not parsed.ok:
             return fail(UrimError("invalid_input", "input does not match the schema", issues=parsed.issues), [])

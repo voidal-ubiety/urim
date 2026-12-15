@@ -2,19 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readEnvelope } from "../src/envelope-read.ts";
-import type {
-  Answer,
-  DecisionEnvelope,
-  Projection,
-  Request,
-  DecisionResult,
-} from "../../contracts/poc-1/spec.ts";
+import type { PortableAnswer, DecisionEnvelope, DecisionResult } from "../src/index.ts";
+import { corpus } from "./contract-cases.ts";
 
 // Compile-only checks for the public data view; no future client API is invoked.
-function dataTypeBoundaries(choice: Extract<Answer, { kind: "choice" }>, envelope: DecisionEnvelope) {
+function dataTypeBoundaries(choice: Extract<PortableAnswer, { kind: "choice" }>, envelope: DecisionEnvelope) {
   // @ts-expect-error Boolean IDs cannot become string choice identities.
-  const wrongChoice: Answer = { ...choice, nativeValue: false };
-  // @ts-expect-error A rejected envelope cannot be a successful V2 result.
+  const wrongChoice: PortableAnswer = { ...choice, nativeValue: false };
+  // @ts-expect-error A rejected envelope cannot be a successful ordered result.
   const wrongResult: DecisionResult = {
     ok: true,
     envelope: { ...envelope, acceptance: { mode: "strict", status: "rejected" } },
@@ -26,32 +21,6 @@ function dataTypeBoundaries(choice: Extract<Answer, { kind: "choice" }>, envelop
 void dataTypeBoundaries;
 
 type ObjectData = Record<string, unknown>;
-type Vector = {
-  id: string;
-  rationale: string;
-  sources: string[];
-  request: Request;
-  condition?: string;
-  policyRejectedIds?: string[];
-  nativeReply?: { body: ObjectData; bodyText?: string };
-  expected:
-    | { kind: "request"; wire: { path: string; body: ObjectData } }
-    | {
-        kind: "result";
-        projection: Projection;
-        raw?: unknown;
-      }
-    | {
-        kind: "error";
-        type: string;
-        reason: string;
-      };
-  witness?: {
-    rule: string;
-    path: string[];
-    expected?: unknown;
-  };
-};
 const read = (name: string): unknown => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const profile = read("../../contracts/poc-1/contract.json") as {
   profile: string;
@@ -62,11 +31,6 @@ const profile = read("../../contracts/poc-1/contract.json") as {
   maxQuestions: number;
   maxChoiceOptions: number;
   sources: string[];
-};
-const corpus = read("../../contracts/poc-1/cases.json") as {
-  profile: string;
-  evidenceKind: string;
-  cases: Vector[];
 };
 const object = (v: unknown): ObjectData => {
   assert.ok(v !== null && typeof v === "object" && !Array.isArray(v));
@@ -377,11 +341,26 @@ for (const v of corpus.cases)
   });
 
 test("existing urim/1 reader retains label semantics, ignores additions and rejects urim/2", () => {
-  const legacy = object(read("./golden/envelope.v1.example.json"));
+  const legacy = object(read("./golden/envelope.example.json"));
   const current = readEnvelope({ ...legacy, extraFutureField: true });
   assert.equal(current.ok, true);
   if (current.ok) assert.deepEqual(current.envelope.answers, legacy["answers"]);
   const next = readEnvelope({ ...legacy, envelope: "urim/2" });
   assert.equal(next.ok, false);
   if (!next.ok) assert.ok(next.issues.some((i) => i.path === "envelope"));
+});
+
+test("a minimal archived frame guarantees only the checked fields", () => {
+  const frame = readEnvelope({
+    ...object(read("./golden/envelope.example.json")),
+    tier: { id: "archive", role: "primary" },
+    requestIds: { archive: 42 },
+  });
+  assert.ok(frame.ok);
+  assert.equal(frame.envelope.tier.id, "archive");
+  assert.equal(frame.envelope.requestIds.archive, 42);
+  // @ts-expect-error A historical tier may omit the model.
+  frame.envelope.tier.model satisfies string;
+  // @ts-expect-error Recognized request IDs can be numeric.
+  frame.envelope.requestIds.archive! satisfies string;
 });

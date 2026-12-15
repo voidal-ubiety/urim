@@ -1,3 +1,4 @@
+import { inactiveModelReason } from "./descriptors.ts";
 import { descriptorPinIssues } from "./lock.ts";
 // A: the edge. createClient binds adapters/env/clock/hooks; decide is the one thin I/O loop over the pure plan.
 // Everything it decides is delegated to calculations: planAttempts, nextStep, encode/decode, resolveCuts, buildEnvelope.
@@ -291,6 +292,10 @@ export const createClient = (deps: ClientDeps): Client => {
     }
     const pinError = () => (mode === "prod" ? prodProblems(def, lockFor(deps.locks, def)).join("; ") : "");
     if (pinError()) return fail(new UrimError("lock_violation", pinError()), []);
+    for (const tier of def.tiers) {
+      const reason = inactiveModelReason(tier.provider, tier.model);
+      if (reason) return fail(new UrimError("invalid_definition", reason, { tier: tier.id }), []);
+    }
     const parsed = def.input.parse(input);
     if (!parsed.ok)
       return fail(

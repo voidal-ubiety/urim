@@ -1,4 +1,4 @@
-"""C: plan-then-execute. The plan is data. Mirrors urim-ts src/plan.ts incl. the slice 4b pre-call estimate.
+"""Compute a plan from prepared inputs and prices before dispatch.
 
 Prices are a ``PriceTable`` (parse the shared JSON with ``boundary.parse_price_table``).
 """

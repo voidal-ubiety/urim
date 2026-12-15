@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .boundary import from_json, json_name, to_json
-from .cost import valid_cost_policy_v2
-from .decision_definition import DefinitionV2
-from .decision_types import CapabilityProfile, CostPolicyV2, ErrorV2, MetricCutoffV2, RoutingSkipV2, RoutingTraceV2
-from .envelope_reader import json_v2
+from .cost import valid_cost_data
+from .decision_definition import ResolvedDefinition
+from .decision_types import CapabilityProfile, CostPolicy, DecisionError, MetricCutoff, RoutingSkip, RoutingTrace
 from .errors import FAILOVER_TYPES, FallbackValue, Issue, invalid_definition
-from .quality import valid_quality_v2
-from .types import ABSENT, _Absent
+from .quality import valid_quality
+from .request import feature_headers_map, valid_capability
+from .types import ABSENT, PriceTable, _Absent
+from .validation import is_json_value, is_unit_interval
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class RoutingTarget:
     endpoint: str | None = None
     api_version: str | None = None
     feature_headers: Mapping[str, str] = field(default_factory=dict)
-    quality: tuple[MetricCutoffV2, ...] = ()
+    quality: tuple[MetricCutoff, ...] = ()
     timeout_ms: float | _Absent = ABSENT
 
 
@@ -56,12 +56,24 @@ class RoutingPolicy:
     skip_unsupported: bool = False
     acceptance: Literal["strict", "partial"] = "strict"
     capture_raw: bool = False
-    cost: CostPolicyV2 | _Absent = ABSENT
+    cost: CostPolicy | _Absent = ABSENT
     selection: RoutingSelection | _Absent = ABSENT
 
     @classmethod
     def from_json(cls, value: Mapping[str, Any]) -> RoutingPolicy:
-        if not isinstance(value, Mapping) or not json_v2(to_json(value)):
+        if not isinstance(value, Mapping):
+            raise _invalid("Expected a JSON routing policy object")
+        return cls._from_data(value)
+
+    @classmethod
+    def _from_data(cls, source: object) -> RoutingPolicy:
+        # Normalize tuples and typed fields once. A cyclic input can fail before JSON validation.
+        try:
+            value = to_json(source)
+        except RecursionError:
+            raise _invalid("Routing policy is cyclic or too deeply nested") from None
+
+        if not isinstance(value, dict) or not is_json_value(value):
             raise _invalid("Expected a JSON routing policy object")
         if set(value) - {
             json_name(k)
@@ -78,46 +90,93 @@ class RoutingPolicy:
             for t in targets
         ):
             raise _invalid("Expected scoped routing targets")
+        for index, target in enumerate(targets):
+            if not _valid_target_data(target):
+                raise _invalid(f"Invalid routing target at index {index}")
         tier_ids = {t[json_name("tier_id")] for t in targets}
         if len(tier_ids) != len(targets):
             raise _invalid("Duplicate routing target")
         if "selection" in value and not _valid_selection(value["selection"], tier_ids):
             raise _invalid("Invalid routing rules, fallback, or target references")
+        if not _valid_options(value):
+            raise _invalid("Invalid routing options")
+
         try:
             return from_json(cls, value)
         except (KeyError, TypeError, AttributeError):
             raise _invalid("Invalid routing policy shape") from None
 
 
-def _valid_policy(d: DefinitionV2, p: RoutingPolicy) -> bool:
-    return (
-        isinstance(p, RoutingPolicy)
-        and isinstance(p.targets, (list, tuple))
-        and len(p.targets) == len(d.tiers)
-        and all(isinstance(t, RoutingTarget) for t in p.targets)
-        and len({t.tier_id for t in p.targets}) == len(p.targets)
-        and all(
-            any(t.tier_id == tier.id for tier in d.tiers)
-            and valid_quality_v2(d.questions, t.quality)
-            and (
-                isinstance(t.timeout_ms, _Absent)
-                or (type(t.timeout_ms) in (int, float) and math.isfinite(t.timeout_ms) and t.timeout_ms > 0)
-            )
-            for t in p.targets
-        )
-        and isinstance(p.on, (list, tuple))
-        and len(set(p.on)) == len(p.on)
-        and all(isinstance(v, str) and (v == "acceptance_failed" or v in FAILOVER_TYPES) for v in p.on)
-        and (
-            isinstance(p.selection, _Absent)
-            or (not p.on and _valid_selection(to_json(p.selection), {t.id for t in d.tiers}))
-        )
-        and (isinstance(p.cost, _Absent) or valid_cost_policy_v2(p.cost))
-        and type(p.skip_unsupported) is bool
-        and type(p.capture_raw) is bool
-        and p.acceptance in ("strict", "partial")
-        and json_v2(to_json(p))
+def _valid_target_data(target: dict[str, Any]) -> bool:
+    if not target[json_name("tier_id")] or "capability" not in target:
+        return False
+    capability = target["capability"]
+    if capability is not None and not valid_capability(capability):
+        return False
+    if target.get("endpoint") is not None and not isinstance(target["endpoint"], str):
+        return False
+    version = target.get(json_name("api_version"))
+    if version is not None and not isinstance(version, str):
+        return False
+    if feature_headers_map(target.get(json_name("feature_headers"), {})) is None:
+        return False
+    timeout = target.get(json_name("timeout_ms"), ABSENT)
+    if timeout is not ABSENT and (type(timeout) not in (int, float) or timeout <= 0):
+        return False
+
+    rules = target.get("quality", [])
+    return isinstance(rules, list) and all(
+        isinstance(rule, dict)
+        and set(rule) == {json_name("question_id"), "metric", "cutoff"}
+        and isinstance(rule[json_name("question_id")], str)
+        and rule["metric"] in ("binary_margin_v1", "native_confidence")
+        and (rule["cutoff"] is None or is_unit_interval(rule["cutoff"]))
+        for rule in rules
     )
+
+
+def _valid_options(data: dict[str, Any]) -> bool:
+    # Only an array can opt into fallback. Iterating an object would enable its keys.
+    reasons = data.get("on", [])
+    return (
+        isinstance(reasons, list)
+        and all(isinstance(v, str) and (v == "acceptance_failed" or v in FAILOVER_TYPES) for v in reasons)
+        and len(set(reasons)) == len(reasons)
+        and ("selection" not in data or not reasons)
+        and ("cost" not in data or valid_cost_data(data["cost"]))
+        and type(data.get(json_name("skip_unsupported"), False)) is bool
+        and type(data.get(json_name("capture_raw"), False)) is bool
+        and data.get("acceptance", "strict") in ("strict", "partial")
+    )
+
+
+def _matches_definition(definition: ResolvedDefinition, policy: RoutingPolicy) -> bool:
+    tiers = {tier.id for tier in definition.tiers}
+    return len(policy.targets) == len(tiers) and all(
+        isinstance(target.tier_id, str)
+        and target.tier_id in tiers
+        and valid_quality(definition.questions, target.quality)
+        for target in policy.targets
+    )
+
+
+def _snapshot_policy(definition: ResolvedDefinition, policy: RoutingPolicy) -> RoutingPolicy:
+    if (
+        not isinstance(policy, RoutingPolicy)
+        or not isinstance(policy.targets, (tuple, list))
+        or not all(isinstance(target, RoutingTarget) for target in policy.targets)
+        or not isinstance(policy.cost, (_Absent, CostPolicy))
+        or (
+            isinstance(policy.cost, CostPolicy)
+            and policy.cost.prices is not None
+            and not isinstance(policy.cost.prices, PriceTable)
+        )
+    ):
+        raise _invalid("Expected a typed routing policy")
+
+    if not _matches_definition(definition, policy):
+        raise _invalid("Invalid routing targets or metric policy")
+    return RoutingPolicy._from_data(policy)
 
 
 def _invalid(message: str) -> Exception:
@@ -147,7 +206,7 @@ def _valid_selection(value: Any, tiers: set[str]) -> bool:
             or not isinstance(field_name, str)
             or not all(part and part == part.strip() for part in field_name.split("."))
             or type(rule[json_name("at_least")]) not in (int, float)
-            or not json_v2(rule[json_name("at_least")])
+            or not is_json_value(rule[json_name("at_least")])
             or not isinstance(rule[json_name("tier_id")], str)
             or rule[json_name("tier_id")] not in tiers
         ):
@@ -176,9 +235,9 @@ def _valid_selection(value: Any, tiers: set[str]) -> bool:
 
 def choose_route(
     selection: RoutingSelection, context: Mapping[str, Any], eligible: Callable[[str], bool], skip_unsupported: bool
-) -> tuple[RoutingTraceV2, ErrorV2 | None]:
-    def invalid_context(name: str) -> tuple[RoutingTraceV2, ErrorV2 | None]:
-        return RoutingTraceV2(None, None, ()), ErrorV2(
+) -> tuple[RoutingTrace, DecisionError | None]:
+    def invalid_context(name: str) -> tuple[RoutingTrace, DecisionError | None]:
+        return RoutingTrace(None, None, ()), DecisionError(
             "invalid_input", f'routing_context field "{name}" must be numeric'
         )
 
@@ -193,18 +252,18 @@ def choose_route(
             value = value.get(name, ABSENT)
         if isinstance(value, _Absent):
             continue
-        if type(value) not in (int, float) or not json_v2(value):
+        if type(value) not in (int, float) or not is_json_value(value):
             return invalid_context(rule.field)
         if matched is None and value >= rule.at_least:
             matched = rule
     primary = selection.otherwise if matched is None else matched.tier_id
     rule_id = None if matched is None else matched.id
     candidates = dict.fromkeys((primary, selection.otherwise) if skip_unsupported else (primary,))
-    skipped: list[RoutingSkipV2] = []
+    skipped: list[RoutingSkip] = []
     for tier_id in candidates:
         if eligible(tier_id):
-            return RoutingTraceV2(rule_id, tier_id, tuple(skipped)), None
-        skipped.append(RoutingSkipV2(tier_id, "unsupported"))
-    return RoutingTraceV2(rule_id, None, tuple(skipped)), ErrorV2(
+            return RoutingTrace(rule_id, tier_id, tuple(skipped)), None
+        skipped.append(RoutingSkip(tier_id, "unsupported"))
+    return RoutingTrace(rule_id, None, tuple(skipped)), DecisionError(
         "invalid_definition", "no eligible initial routing target"
     )

@@ -30,6 +30,8 @@ through the word urim. For Python, you can replace it with python -m urim.
 ## urim providers
 
 Generate typed provider constants from a local registry JSON file.
+Choose a separate output file. Urim rejects the registry itself, links to it
+and symbolic links to other files.
 
     urim providers --registry registry.json --out generated/providers.ts
 
@@ -43,7 +45,7 @@ Required options:
 Optional:
 
     --import MODULE     Import tier from MODULE in the generated file.
-                        Defaults to ./define.ts for TypeScript and urim for Python.
+                        Defaults to @voidal-ubiety/urim for TypeScript and urim for Python.
 
 ## urim eval
 
@@ -68,6 +70,13 @@ For Python, use --decision triage.py. Supply these three required paths:
                         input and optional expected labels keyed by question ID.
     --out FILE          Write the machine-readable plan, trial rows and summary
                         as JSONL. Use this file with eval inspect.
+
+For a Noul, use JSON booleans or the strings `"yes"` and `"no"` in `expected`.
+The CLI grades and reports `true` as `"yes"` and `false` as `"no"`. Omit a
+question ID to leave it ungraded. Choice and Score require the authored option
+or level ID as a string.
+
+    {"caseId":"c01","input":{"text":"I was charged twice."},"expected":{"team":"billing","urgent":false}}
 
 The decision module may also export adapters. Pass the SDK's scoped adapter
 instances in an array (TypeScript) or list or tuple (Python). For example,
@@ -110,6 +119,10 @@ Paths are relative to the directory where you launch the command. Absolute
 paths work too. Parent output directories are created as needed. Give JSONL
 and Markdown distinct filenames. Keep the charts with the Markdown when sharing.
 
+Urim stages the files before replacing previous reports. If a replacement
+fails, it attempts to restore earlier files and remove new ones. If recovery
+also fails, the error identifies any retained backup paths.
+
 For the example above, read reports/triage.md, then inspect a case using
 reports/triage.jsonl. A case with one observation per model has unmeasured
 repeatability. The match rate uses comparable labeled trials. Prices use known
@@ -122,6 +135,8 @@ runs through the end of the body. Unknown durations are excluded.
 
 Read one case from a completed comparison, including its repeats and targets.
 Inspection uses the saved report, even if the original run called live providers.
+Supply one complete file per run. Inspection checks the plan, trial count and
+final summary before printing a case. It rejects joined or truncated reports.
 
     urim eval inspect --report reports/triage.jsonl --case duplicate-charge
 

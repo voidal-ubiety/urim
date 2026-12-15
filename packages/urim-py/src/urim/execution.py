@@ -1,4 +1,4 @@
-"""Explicit V2 orchestration with registered production identity."""
+"""Policy-based execution with registered production identity."""
 
 from __future__ import annotations
 
@@ -14,79 +14,75 @@ from typing import Any, Literal, Protocol
 from .boundary import from_json, to_json
 from .camps import request_id_of
 from .client import _iso, _now_ms, _send_once
-from .cost import ExposureStateV2, admit_cost_v2, cost_trace_v2, estimate_cost_v2
-from .decision_definition import DefinitionV2, define_decision_v2
+from .cost import ExposureState, admit_cost, cost_trace, estimate_decision_cost
+from .decision_definition import ResolvedDefinition
 from .decision_observer import ObserveDecision, telemetry_error_code
 from .decision_types import (
-    AnsweredV2,
-    AttemptV2,
-    CompiledRequestV2,
-    CompileFailureV2,
-    CompileResultV2,
-    CostEstimateV2,
-    CostPolicyV2,
+    AnsweredQuestion,
+    CompiledRequest,
+    CompileFailure,
+    CompileResult,
+    CostPolicy,
+    DecisionAttempt,
+    DecisionCostEstimate,
+    DecisionError,
+    DecisionFailure,
     DecisionResult,
-    DecodedFailureV2,
-    DecodedReplyV2,
-    ErrorV2,
+    DecisionTiming,
+    DecodedFailure,
+    DecodedReply,
     ExecutionPlan,
-    ExecutionPlanFailureV2,
-    ExecutionPlanSuccessV2,
+    ExecutionPlanFailure,
+    ExecutionPlanSuccess,
     FailureBranch,
-    FailureV2,
-    MetricAssessmentV2,
+    MetricAssessment,
     PlanStep,
-    RoutingTraceV2,
-    TimingV2,
+    RoutingTrace,
 )
-from .descriptors import DESCRIPTORS, is_cloudflare_clef_scope, is_gemini_decisions_scope, is_microsoft_decisions_scope
-from .envelope_reader import json_v2
+from .descriptors import (
+    DESCRIPTORS,
+    inactive_model_reason,
+    is_cloudflare_clef_scope,
+    is_gemini_decisions_scope,
+    is_microsoft_decisions_scope,
+)
 from .errors import UrimError
 from .execution_lock import (
-    AdapterRevisionV2,
-    CapturedExecutionV2,
-    EmittedV2,
+    AdapterRevision,
+    CapturedExecution,
+    EmittedExecution,
     ExecutionLock,
     HookIds,
-    RuntimeBindingsV2,
-    capture_execution_v2,
-    emit_v2,
+    RuntimeBindings,
+    capture_execution,
+    emit_execution,
     parse_execution_lock,
-    pins_current_v2,
+    pins_current,
     validate_execution_lock,
 )
-from .quality import evaluate_quality_v2
-from .request import compile_request_v2
-from .response import build_result_v2, decode_reply_v2
+from .quality import evaluate_quality
+from .recorded_transport import RecordedTransport
+from .request import _compile_captured_request
+from .response import build_decision_result, decode_decision_reply
 from .routing import RoutingPolicy, RoutingSelection, choose_route
 from .routing import RoutingTarget as RoutingTarget
 from .testing import SendIO
-from .types import ABSENT, ParseOk, WireReply, WireRequest, _Absent
+from .types import ABSENT, WireReply, WireRequest, _Absent
+from .validation import is_json_value
 
 
-class AdapterV2(Protocol):
+class DecisionAdapter(Protocol):
     @property
     def provider(self) -> str: ...
     @property
     def credential_env(self) -> str | None: ...
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply: ...
-
-
-@dataclass(frozen=True)
-class _Identity:
-    schema: Any
-
-    def parse(self, value: Any) -> ParseOk:
-        return ParseOk(value)
-
-    def to_json_schema(self) -> Any:
-        return self.schema
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply: ...
 
 
 @dataclass
 class _CompiledSender:
-    adapter: AdapterV2
-    compiled: CompiledRequestV2
+    adapter: DecisionAdapter
+    compiled: CompiledRequest
     provider: str = "*"
     credential_env: str | None = None
     before_send: Callable[[], None] | None = None
@@ -102,8 +98,8 @@ class _CompiledSender:
         return await self.adapter.send_compiled(self.compiled, io)
 
 
-def _data(e: UrimError) -> ErrorV2:
-    return ErrorV2(
+def _data(e: UrimError) -> DecisionError:
+    return DecisionError(
         e.type,
         e.message,
         ABSENT if e.tier is None else e.tier,
@@ -115,31 +111,26 @@ def _data(e: UrimError) -> ErrorV2:
 
 @dataclass(frozen=True)
 class _Prepared:
-    d: DefinitionV2
+    d: ResolvedDefinition
     policy: RoutingPolicy
     contract_hash: str
-    compiled: tuple[CompileResultV2, ...]
-    emitted: EmittedV2
+    compiled: tuple[CompileResult, ...]
+    emitted: EmittedExecution
     required_native_confidence: tuple[str, ...]
 
 
 def _prepare(
-    captured: CapturedExecutionV2, input: Any, required_native_confidence: tuple[str, ...]
-) -> _Prepared | ErrorV2:
-    def fail(error: ErrorV2) -> ErrorV2:
-        return error
-
-    d, policy, schema, contract_hash = captured.d, captured.policy, captured.schema, captured.emitted.hash
+    captured: CapturedExecution, input: Any, required_native_confidence: tuple[str, ...]
+) -> _Prepared | DecisionError:
+    d, policy, contract_hash = captured.d, captured.policy, captured.emitted.hash
     try:
         p = d.input.parse(input)
         if not p.ok:
-            return fail(ErrorV2("invalid_input", "input schema rejected the value"))
+            return DecisionError("invalid_input", "input schema rejected the value")
         prepared = p.value if d.prepare is None else d.prepare(p.value)
     except Exception:
-        return fail(ErrorV2("invalid_input", "input schema or preparation failed"))
-    prepared_def = define_decision_v2(
-        contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema), image_field=d.image_field
-    )
+        return DecisionError("invalid_input", "input schema or preparation failed")
+
     compiled = []
     for tier in d.tiers:
         target = next(t for t in policy.targets if t.tier_id == tier.id)
@@ -147,18 +138,19 @@ def _prepare(
             target.capability is None or target.capability.native_choice_confidence is not True
         ):
             required = ", ".join(required_native_confidence)
-            c: CompileResultV2 = CompileFailureV2(
+            c: CompileResult = CompileFailure(
                 False,
                 None,
-                ErrorV2(
+                DecisionError(
                     "invalid_definition", f"scoped target does not declare native confidence for {required}", tier.id
                 ),
             )
         else:
-            c = compile_request_v2(
-                prepared_def,
+            c = _compile_captured_request(
+                d,
                 tier.id,
                 prepared,
+                prepared=True,
                 capability=target.capability,
                 endpoint=target.endpoint,
                 api_version=target.api_version,
@@ -168,41 +160,41 @@ def _prepare(
             )
         compiled.append(c)
         if not c.ok and (c.error.type != "invalid_definition" or not policy.skip_unsupported):
-            return fail(c.error)
+            return c.error
     return _Prepared(d, policy, contract_hash, tuple(compiled), captured.emitted, required_native_confidence)
 
 
 @dataclass(frozen=True)
-class SettledV2:
+class SettledDecision:
     settled: Literal["urim/2"]
     result: DecisionResult
 
 
 @dataclass(frozen=True)
-class RegistrationV2:
-    definition: DefinitionV2
+class PolicyBoundRegistration:
+    definition: ResolvedDefinition
     policy: RoutingPolicy
     lock: ExecutionLock
 
 
-class ClientV2:
+class PolicyClient:
     def __init__(
         self,
         *,
-        adapters: Sequence[AdapterV2],
+        adapters: Sequence[DecisionAdapter],
         env: Mapping[str, str] | None = None,
         credentials: Mapping[str, str] | None = None,
         mode: Literal["dev", "prod"] = "dev",
         hook_ids: HookIds | None = None,
-        registrations: Sequence[RegistrationV2] = (),
+        registrations: Sequence[PolicyBoundRegistration] = (),
         now: Callable[[], float] | None = None,
         http: Any = None,
         deadline_ms: float | None = None,
-        on_settled: Callable[[SettledV2], Awaitable[None] | None] | None = None,
-        on_hook_error: Callable[[BaseException, SettledV2], None] | None = None,
+        on_settled: Callable[[SettledDecision], Awaitable[None] | None] | None = None,
+        on_hook_error: Callable[[BaseException, SettledDecision], None] | None = None,
     ) -> None:
         if mode not in ("dev", "prod"):
-            raise UrimError("lock_violation", "invalid V2 mode")
+            raise UrimError("lock_violation", "invalid client mode")
         self._mode = mode
         self._hook_ids = from_json(HookIds, to_json(hook_ids or HookIds()))
         self._custom_now = now is not None
@@ -232,17 +224,17 @@ class ClientV2:
         self._hook_error = on_hook_error
         self._pending: set[asyncio.Task[None]] = set()
         self._warned = False
-        self._registrations: list[tuple[DefinitionV2, ExecutionLock]] = []
+        self._registrations: list[tuple[ResolvedDefinition, ExecutionLock]] = []
         for registration in registrations:
             parsed = parse_execution_lock(to_json(registration.lock))
             if not parsed.ok:
-                raise UrimError("lock_violation", "invalid registered V2 lock")
+                raise UrimError("lock_violation", "invalid registered execution lock")
             validate_execution_lock(parsed.value, self.emit(registration.definition, registration.policy))
             self._registrations.append((registration.definition, parsed.value))
         if mode == "prod" and not self._registrations:
-            raise UrimError("lock_violation", "V2 prod requires registered definition/policy locks")
+            raise UrimError("lock_violation", "production requires registered definition/policy locks")
 
-    def _bindings(self) -> RuntimeBindingsV2:
+    def _bindings(self) -> RuntimeBindings:
         hooks = tuple(
             k
             for k, present in (
@@ -253,19 +245,19 @@ class ClientV2:
             )
             if present
         )
-        return RuntimeBindingsV2(
-            tuple(AdapterRevisionV2(a.provider, getattr(a, "revision", None)) for a in self._adapters),
+        return RuntimeBindings(
+            tuple(AdapterRevision(a.provider, getattr(a, "revision", None)) for a in self._adapters),
             self._hook_ids,
             hooks,
             self._deadline_ms,
         )
 
-    def emit(self, definition: DefinitionV2, policy: RoutingPolicy) -> EmittedV2:
-        return emit_v2(definition, policy, self._bindings())
+    def emit(self, definition: ResolvedDefinition, policy: RoutingPolicy) -> EmittedExecution:
+        return emit_execution(definition, policy, self._bindings())
 
-    def _capture(self, definition: DefinitionV2, policy: RoutingPolicy) -> CapturedExecutionV2 | ErrorV2:
+    def _capture(self, definition: ResolvedDefinition, policy: RoutingPolicy) -> CapturedExecution | DecisionError:
         try:
-            c = capture_execution_v2(definition, policy, self._bindings())
+            c = capture_execution(definition, policy, self._bindings())
             if self._mode == "prod":
                 registration = next(
                     (
@@ -276,13 +268,17 @@ class ClientV2:
                     None,
                 )
                 if registration is None:
-                    return ErrorV2("lock_violation", "unregistered or changed V2 execution")
+                    return DecisionError("lock_violation", "unregistered or changed execution")
                 validate_execution_lock(registration, c.emitted)
+            if type(self._http) is not RecordedTransport:
+                for tier in c.d.tiers:
+                    if reason := inactive_model_reason(tier.provider, tier.model):
+                        return DecisionError("invalid_definition", reason, tier.id)
             return c
         except Exception as error:
-            return ErrorV2(
+            return DecisionError(
                 error.type if isinstance(error, UrimError) else "invalid_definition",
-                error.message if isinstance(error, UrimError) else "invalid V2 definition or policy",
+                error.message if isinstance(error, UrimError) else "invalid definition or policy",
             )
 
     def _allowed_deadline(self, deadline: float | None) -> bool:
@@ -292,27 +288,32 @@ class ClientV2:
             or (deadline is not None and deadline <= self._deadline_ms)
         )
 
-    def _adapter_for(self, provider: str) -> AdapterV2 | None:
-        return next((a for a in self._adapters if a.provider == provider), None) or next(
+    def _adapter_for(self, provider: str) -> DecisionAdapter | None:
+        adapter = next((a for a in self._adapters if a.provider == provider), None) or next(
             (a for a in self._adapters if a.provider == "*"), None
         )
+        return adapter if callable(getattr(adapter, "send_compiled", None)) else None
+
+    @staticmethod
+    def _missing_adapter(tier: str) -> DecisionError:
+        return DecisionError("invalid_definition", "no compiled-send adapter for tier", tier)
 
     def _route(
         self,
         prepared: _Prepared,
         context: Mapping[str, Any] | None,
-    ) -> tuple[RoutingTraceV2 | _Absent, ErrorV2 | None]:
+    ) -> tuple[RoutingTrace | _Absent, DecisionError | None]:
         policy = prepared.policy
         if isinstance(policy.selection, _Absent):
             return ABSENT, None
-        if context is not None and (not isinstance(context, Mapping) or not json_v2(dict(context))):
-            return ABSENT, ErrorV2("invalid_input", "routing_context must be a JSON object")
+        if context is not None and (not isinstance(context, Mapping) or not is_json_value(dict(context))):
+            return ABSENT, DecisionError("invalid_input", "routing_context must be a JSON object")
         tiers = {tier.id: (tier, c) for tier, c in zip(prepared.d.tiers, prepared.compiled, strict=True)}
 
         def eligible(tier_id: str) -> bool:
             tier, compiled = tiers[tier_id]
             adapter = self._adapter_for(tier.provider)
-            return compiled.ok and callable(getattr(adapter, "send_compiled", None))
+            return compiled.ok and adapter is not None
 
         routing, error = choose_route(policy.selection, context or {}, eligible, policy.skip_unsupported)
         if not prepared.required_native_confidence or isinstance(routing, _Absent) or not routing.skipped:
@@ -329,7 +330,7 @@ class ClientV2:
 
     async def decide(
         self,
-        definition: DefinitionV2,
+        definition: ResolvedDefinition,
         input: Any,
         policy: RoutingPolicy,
         *,
@@ -350,7 +351,7 @@ class ClientV2:
 
     async def _decide_and_settle(
         self,
-        definition: DefinitionV2,
+        definition: ResolvedDefinition,
         input: Any,
         policy: RoutingPolicy,
         *,
@@ -375,7 +376,7 @@ class ClientV2:
 
     def _settle(self, result: DecisionResult) -> DecisionResult:
         if self._hook is not None:
-            record = SettledV2("urim/2", result)
+            record = SettledDecision("urim/2", result)
             hook = self._hook
 
             async def invoke() -> None:
@@ -389,7 +390,7 @@ class ClientV2:
                             self._hook_error(error, record)
                         elif not self._warned:
                             self._warned = True
-                            logging.getLogger("urim").warning("urim: V2 on_settled failed")
+                            logging.getLogger("urim").warning("urim: on_settled failed")
                     except Exception:
                         pass
 
@@ -399,7 +400,7 @@ class ClientV2:
         return result
 
     @staticmethod
-    def _plan_step(p: _Prepared, index: int, state: ExposureStateV2, budget_fallback: bool) -> PlanStep:
+    def _plan_step(p: _Prepared, index: int, state: ExposureState, budget_fallback: bool) -> PlanStep:
         tier, compiled = p.d.tiers[index], p.compiled[index]
         target = next(t for t in p.policy.targets if t.tier_id == tier.id)
         timeout = None if isinstance(target.timeout_ms, _Absent) else target.timeout_ms
@@ -410,25 +411,27 @@ class ClientV2:
         policy = p.policy.cost
         if isinstance(policy, _Absent):
             return PlanStep(tier.id, "call", timeout)
-        quote = estimate_cost_v2(compiled.compiled, policy)
-        admitted = admit_cost_v2(policy, quote, state)
+        quote = estimate_decision_cost(compiled.compiled, policy)
+        admitted = admit_cost(policy, quote, state)
         action: Literal["call", "skip_budget", "stop_budget"] = (
             "call" if admitted else "skip_budget" if budget_fallback else "stop_budget"
         )
-        return PlanStep(tier.id, action, timeout, cost_trace_v2(policy, quote, state, admitted))
+        return PlanStep(tier.id, action, timeout, cost_trace(policy, quote, state, admitted))
 
     @staticmethod
-    def _exposure_after(step: PlanStep, before: ExposureStateV2) -> ExposureStateV2:
+    def _exposure_after(step: PlanStep, before: ExposureState) -> ExposureState:
         return (
             before
             if isinstance(step.cost, _Absent)
-            else ExposureStateV2(step.cost.reserved_after, step.cost.unknown_after)
+            else ExposureState(step.cost.reserved_after, step.cost.unknown_after)
         )
 
-    def _static_plan(self, p: _Prepared) -> tuple[PlanStep, ...]:
+    def _static_plan(self, p: _Prepared) -> tuple[PlanStep, ...] | DecisionError:
         steps = []
-        state = ExposureStateV2()
-        for index in range(len(p.d.tiers)):
+        state = ExposureState()
+        for index, tier in enumerate(p.d.tiers):
+            if p.compiled[index].ok and self._adapter_for(tier.provider) is None:
+                return self._missing_adapter(tier.id)
             step = self._plan_step(p, index, state, "budget" in p.policy.on)
             steps.append(step)
             state = self._exposure_after(step, state)
@@ -440,12 +443,12 @@ class ClientV2:
         indices = {tier.id: index for index, tier in enumerate(p.d.tiers)}
         budget_target = next((edge.tier_id for edge in selection.on_failure if edge.reason == "budget"), None)
 
-        def path(tier_id: str, state: ExposureStateV2, seen: frozenset[str]) -> tuple[PlanStep, ...]:
+        def path(tier_id: str, state: ExposureState, seen: frozenset[str]) -> tuple[PlanStep, ...]:
             index = indices[tier_id]
             visited = seen | {tier_id}
             next_budget = budget_target if budget_target is not None and budget_target not in visited else None
             step = self._plan_step(p, index, state, next_budget is not None)
-            if not callable(getattr(self._adapter_for(p.d.tiers[index].provider), "send_compiled", None)):
+            if self._adapter_for(p.d.tiers[index].provider) is None:
                 step = PlanStep(tier_id, "skip_unsupported", step.timeout_ms)
             if step.action == "skip_budget" and next_budget is not None:
                 return (step, *path(next_budget, state, visited))
@@ -460,11 +463,11 @@ class ClientV2:
             )
             return (replace(step, on_failure=branches) if branches else step,)
 
-        return path(primary, ExposureStateV2(), frozenset())
+        return path(primary, ExposureState(), frozenset())
 
     def explain(
         self,
-        definition: DefinitionV2,
+        definition: ResolvedDefinition,
         input: Any,
         policy: RoutingPolicy,
         *,
@@ -474,22 +477,24 @@ class ClientV2:
     ) -> ExecutionPlan:
         deadline = self._deadline_ms if isinstance(deadline_ms, _Absent) else deadline_ms
         if deadline is not None and not (type(deadline) in (int, float) and math.isfinite(deadline) and deadline > 0):
-            return ExecutionPlanFailureV2(False, ErrorV2("invalid_input", "deadline_ms must be finite and positive"))
+            return ExecutionPlanFailure(
+                False, DecisionError("invalid_input", "deadline_ms must be finite and positive")
+            )
         if not self._allowed_deadline(deadline):
-            return ExecutionPlanFailureV2(
-                False, ErrorV2("lock_violation", "per-call deadline cannot widen the pinned default")
+            return ExecutionPlanFailure(
+                False, DecisionError("lock_violation", "per-call deadline cannot widen the pinned default")
             )
         captured = self._capture(definition, policy)
-        p = captured if isinstance(captured, ErrorV2) else _prepare(captured, input, _required_native_confidence)
-        if isinstance(p, ErrorV2):
-            return ExecutionPlanFailureV2(False, p)
+        p = captured if isinstance(captured, DecisionError) else _prepare(captured, input, _required_native_confidence)
+        if isinstance(p, DecisionError):
+            return ExecutionPlanFailure(False, p)
         routing, route_error = self._route(p, routing_context)
         if route_error is not None:
-            return ExecutionPlanFailureV2(False, route_error, routing)
+            return ExecutionPlanFailure(False, route_error, routing)
         selection = p.policy.selection
         if not isinstance(routing, _Absent) and not isinstance(selection, _Absent):
             assert routing.primary_tier_id is not None
-            return ExecutionPlanSuccessV2(
+            return ExecutionPlanSuccess(
                 True,
                 p.d.contract,
                 deadline,
@@ -497,9 +502,10 @@ class ClientV2:
                 self._contextual_plan(p, selection, routing.primary_tier_id),
                 routing,
             )
-        return ExecutionPlanSuccessV2(
-            True, p.d.contract, deadline, "all_reached_attempts_fall_back", self._static_plan(p), routing
-        )
+        steps = self._static_plan(p)
+        if isinstance(steps, DecisionError):
+            return ExecutionPlanFailure(False, steps)
+        return ExecutionPlanSuccess(True, p.d.contract, deadline, "all_reached_attempts_fall_back", steps, routing)
 
     async def flush(self) -> None:
         while self._pending:
@@ -507,7 +513,7 @@ class ClientV2:
 
     async def _decide(
         self,
-        definition: DefinitionV2,
+        definition: ResolvedDefinition,
         input: Any,
         policy: RoutingPolicy,
         *,
@@ -517,9 +523,9 @@ class ClientV2:
         _required_native_confidence: tuple[str, ...] = (),
         observe: ObserveDecision | None = None,
     ) -> DecisionResult:
-        attempts: list[AttemptV2] = []
+        attempts: list[DecisionAttempt] = []
 
-        def record_attempt(attempt: AttemptV2, index: int, *, skipped: bool = False) -> None:
+        def record_attempt(attempt: DecisionAttempt, index: int, *, skipped: bool = False) -> None:
             attempts.append(attempt)
             if observe is not None:
                 observe(
@@ -527,18 +533,18 @@ class ClientV2:
                     {
                         "urim.tier.index": index,
                         "urim.attempt.outcome": attempt.outcome
-                        if skipped or not isinstance(attempt.error, ErrorV2)
+                        if skipped or not isinstance(attempt.error, DecisionError)
                         else telemetry_error_code(attempt.error.type),
-                        "urim.attempt.adapter_entered": isinstance(attempt.timing, TimingV2)
+                        "urim.attempt.adapter_entered": isinstance(attempt.timing, DecisionTiming)
                         and attempt.timing.dispatch_started,
                     },
                 )
 
         request_ids: dict[str, str] = {}
-        routing: RoutingTraceV2 | _Absent = ABSENT
+        routing: RoutingTrace | _Absent = ABSENT
 
-        def fail(e: ErrorV2) -> FailureV2:
-            return FailureV2(False, None, e, tuple(attempts), routing)
+        def fail(e: DecisionError) -> DecisionFailure:
+            return DecisionFailure(False, None, e, tuple(attempts), routing)
 
         def finish(result: DecisionResult) -> DecisionResult:
             return result if isinstance(routing, _Absent) else replace(result, routing=routing)
@@ -547,20 +553,20 @@ class ClientV2:
             return cancel is not None and cancel.is_set()
 
         if cancelled():
-            return fail(ErrorV2("cancelled", "aborted"))
+            return fail(DecisionError("cancelled", "aborted"))
         started = self._now()
         at = _iso(started)
         if deadline_ms is not None and not (
             type(deadline_ms) in (int, float) and math.isfinite(deadline_ms) and deadline_ms > 0
         ):
-            return fail(ErrorV2("invalid_input", "deadline_ms must be finite and positive"))
+            return fail(DecisionError("invalid_input", "deadline_ms must be finite and positive"))
         if not self._allowed_deadline(deadline_ms):
-            return fail(ErrorV2("lock_violation", "per-call deadline cannot widen the pinned default"))
+            return fail(DecisionError("lock_violation", "per-call deadline cannot widen the pinned default"))
         captured = self._capture(definition, policy)
         preparation = (
-            captured if isinstance(captured, ErrorV2) else _prepare(captured, input, _required_native_confidence)
+            captured if isinstance(captured, DecisionError) else _prepare(captured, input, _required_native_confidence)
         )
-        if isinstance(preparation, ErrorV2):
+        if isinstance(preparation, DecisionError):
             return fail(preparation)
         d, policy, contract_hash, compiled = (
             preparation.d,
@@ -570,7 +576,7 @@ class ClientV2:
         )
 
         routing, route_error = self._route(preparation, routing_context)
-        if observe is not None and isinstance(routing, RoutingTraceV2) and routing.skipped:
+        if observe is not None and isinstance(routing, RoutingTrace) and routing.skipped:
             indices = {tier.id: index for index, tier in enumerate(d.tiers)}
             for skip in routing.skipped:
                 fields: dict[str, str | int | bool] = {
@@ -592,17 +598,17 @@ class ClientV2:
             {} if isinstance(selection, _Absent) else {step.reason: step.tier_id for step in selection.on_failure}
         )
 
-        def continues(error: ErrorV2) -> bool:
+        def continues(error: DecisionError) -> bool:
             reasons = policy.on if isinstance(selection, _Absent) else fallback
             return error.type != "lock_violation" and error.type in reasons
 
         def pins() -> bool:
-            return self._mode != "prod" or pins_current_v2(d, preparation.emitted, self._bindings().adapters)
+            return self._mode != "prod" or pins_current(d, preparation.emitted, self._bindings().adapters)
 
-        exposure = ExposureStateV2()
+        exposure = ExposureState()
         spent = False
         last: DecisionResult | None = None
-        rejected: tuple[Any, DecodedReplyV2] | None = None
+        rejected: tuple[Any, DecodedReply] | None = None
 
         def route_indices() -> Iterator[int]:
             if isinstance(routing, _Absent):
@@ -620,9 +626,9 @@ class ClientV2:
         for index in route_indices():
             tier, c = d.tiers[index], compiled[index]
             if cancelled():
-                return fail(ErrorV2("cancelled", "aborted"))
+                return fail(DecisionError("cancelled", "aborted"))
             if not pins():
-                return fail(ErrorV2("lock_violation", "execution pins changed"))
+                return fail(DecisionError("lock_violation", "execution pins changed"))
             if observe is not None and next_fallback is not None:
                 from_index, reason = next_fallback
                 observe(
@@ -635,15 +641,15 @@ class ClientV2:
                 )
                 next_fallback = None
             if not c.ok:
-                record_attempt(AttemptV2(tier.id, "skipped_unsupported", 0, error=c.error), index, skipped=True)
+                record_attempt(DecisionAttempt(tier.id, "skipped_unsupported", 0, error=c.error), index, skipped=True)
                 continue
             adapter = self._adapter_for(tier.provider)
-            if adapter is None or not callable(getattr(adapter, "send_compiled", None)):
-                return fail(ErrorV2("invalid_definition", "no compiled-send adapter for tier", tier.id))
+            if adapter is None:
+                return fail(self._missing_adapter(tier.id))
             target = next(t for t in policy.targets if t.tier_id == tier.id)
             cost_policy = None if isinstance(policy.cost, _Absent) else policy.cost
             before = exposure
-            quote = None if cost_policy is None else estimate_cost_v2(c.compiled, cost_policy)
+            quote = None if cost_policy is None else estimate_decision_cost(c.compiled, cost_policy)
             t0 = self._now()
             remaining = None if deadline_ms is None else 0 if spent else max(0, deadline_ms - (t0 - started))
             allocation = None if isinstance(target.timeout_ms, _Absent) else target.timeout_ms
@@ -652,23 +658,23 @@ class ClientV2:
             dispatch_started = False
             blocked_by_total = False
             if cancelled():
-                return fail(ErrorV2("cancelled", "aborted"))
+                return fail(DecisionError("cancelled", "aborted"))
             if (
                 remaining != 0
                 and cost_policy is not None
                 and quote is not None
-                and not admit_cost_v2(cost_policy, quote, before)
+                and not admit_cost(cost_policy, quote, before)
             ):
-                budget_error = ErrorV2("budget", "known estimated exposure exceeds configured cap", tier.id)
+                budget_error = DecisionError("budget", "known estimated exposure exceeds configured cap", tier.id)
                 record_attempt(
-                    AttemptV2(
+                    DecisionAttempt(
                         tier.id,
                         "skipped_budget",
                         0,
                         error=budget_error,
                         capability=c.compiled.capability,
-                        cost=cost_trace_v2(cost_policy, quote, before, False),
-                        timing=TimingV2(allocation, remaining, effective, None, False),
+                        cost=cost_trace(cost_policy, quote, before, False),
+                        timing=DecisionTiming(allocation, remaining, effective, None, False),
                     ),
                     index,
                     skipped=True,
@@ -681,9 +687,9 @@ class ClientV2:
                 continue
 
             def begin(
-                cost_policy: CostPolicyV2 | None = cost_policy,
-                quote: CostEstimateV2 | None = quote,
-                before: ExposureStateV2 = before,
+                cost_policy: CostPolicy | None = cost_policy,
+                quote: DecisionCostEstimate | None = quote,
+                before: ExposureState = before,
             ) -> None:
                 nonlocal exposure, dispatch_started, blocked_by_total, remaining, effective, allocation_binds
                 if cancelled():
@@ -698,8 +704,8 @@ class ClientV2:
                     raise UrimError("lock_violation", "execution pins changed before adapter entry")
                 dispatch_started = True
                 if cost_policy is not None and quote is not None:
-                    trace = cost_trace_v2(cost_policy, quote, before, True)
-                    exposure = ExposureStateV2(trace.reserved_after, trace.unknown_after)
+                    trace = cost_trace(cost_policy, quote, before, True)
+                    exposure = ExposureState(trace.reserved_after, trace.unknown_after)
 
             w = c.compiled.wire
             credential = self._credentials.get(tier.provider, self._default_credentials.get(id(adapter), ""))
@@ -754,7 +760,7 @@ class ClientV2:
             decoded = (
                 None
                 if isinstance(sent, UrimError)
-                else decode_reply_v2(
+                else decode_decision_reply(
                     c.compiled.request,
                     tier,
                     sent,
@@ -768,7 +774,7 @@ class ClientV2:
                 confirmed = {
                     outcome.id
                     for outcome in decoded.projection.outcomes
-                    if isinstance(outcome, AnsweredV2)
+                    if isinstance(outcome, AnsweredQuestion)
                     and outcome.answer.confidence.source == "native"
                     and outcome.answer.confidence.native_value is not None
                 }
@@ -776,20 +782,20 @@ class ClientV2:
                     (question_id for question_id in _required_native_confidence if question_id not in confirmed), None
                 )
                 if missing is not None:
-                    decoded = DecodedFailureV2(
+                    decoded = DecodedFailure(
                         False,
                         None,
-                        ErrorV2("nonconformant_response", f'native confidence missing for "{missing}"', tier.id),
+                        DecisionError("nonconformant_response", f'native confidence missing for "{missing}"', tier.id),
                         decoded.tier_id,
                         decoded.request_id,
                         decoded.raw,
                     )
-            assessments: tuple[MetricAssessmentV2, ...] | _Absent = ABSENT
+            assessments: tuple[MetricAssessment, ...] | _Absent = ABSENT
             if decoded is not None and decoded.projection is not None:
                 target = next(t for t in policy.targets if t.tier_id == tier.id)
-                ids, assessments = evaluate_quality_v2(decoded.projection.outcomes, target.quality)
+                ids, assessments = evaluate_quality(decoded.projection.outcomes, target.quality)
                 assert not isinstance(sent, UrimError)
-                decoded = decode_reply_v2(
+                decoded = decode_decision_reply(
                     c.compiled.request,
                     tier,
                     sent,
@@ -811,7 +817,7 @@ class ClientV2:
                 request_ids[tier.id] = rid
             projection = ABSENT if decoded is None or decoded.projection is None else decoded.projection
             record_attempt(
-                AttemptV2(
+                DecisionAttempt(
                     tier.id,
                     "ok" if error is None else error.type,
                     latency_ms,
@@ -821,8 +827,8 @@ class ClientV2:
                     c.compiled.capability,
                     cost=ABSENT
                     if cost_policy is None or quote is None
-                    else cost_trace_v2(cost_policy, quote, before, dispatch_started),
-                    timing=TimingV2(
+                    else cost_trace(cost_policy, quote, before, dispatch_started),
+                    timing=DecisionTiming(
                         allocation,
                         remaining,
                         effective,
@@ -837,7 +843,7 @@ class ClientV2:
             if decoded is not None and decoded.projection is not None:
                 rejected = (tier, decoded)
                 last = finish(
-                    build_result_v2(
+                    build_decision_result(
                         d=result_definition,
                         contract_hash=contract_hash,
                         tier=tier,
@@ -862,7 +868,7 @@ class ClientV2:
         if last is not None and not last.ok and last.error.type == "acceptance_failed" and rejected is not None:
             tier, decoded = rejected
             return finish(
-                build_result_v2(
+                build_decision_result(
                     d=result_definition,
                     contract_hash=contract_hash,
                     tier=tier,
@@ -874,28 +880,28 @@ class ClientV2:
                 )
             )
         return fail(
-            ErrorV2(
+            DecisionError(
                 "invalid_definition" if last is None else "all_tiers_failed",
                 "no compatible tier" if last is None else "configured tiers exhausted",
             )
         )
 
 
-def create_client_v2(
+def create_policy_client(
     *,
-    adapters: Sequence[AdapterV2],
+    adapters: Sequence[DecisionAdapter],
     env: Mapping[str, str] | None = None,
     credentials: Mapping[str, str] | None = None,
     mode: Literal["dev", "prod"] = "dev",
     hook_ids: HookIds | None = None,
-    registrations: Sequence[RegistrationV2] = (),
+    registrations: Sequence[PolicyBoundRegistration] = (),
     now: Callable[[], float] | None = None,
     http: Any = None,
     deadline_ms: float | None = None,
-    on_settled: Callable[[SettledV2], Awaitable[None] | None] | None = None,
-    on_hook_error: Callable[[BaseException, SettledV2], None] | None = None,
-) -> ClientV2:
-    return ClientV2(
+    on_settled: Callable[[SettledDecision], Awaitable[None] | None] | None = None,
+    on_hook_error: Callable[[BaseException, SettledDecision], None] | None = None,
+) -> PolicyClient:
+    return PolicyClient(
         adapters=adapters,
         env=env,
         credentials=credentials,

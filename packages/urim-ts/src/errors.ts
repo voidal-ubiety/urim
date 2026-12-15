@@ -35,8 +35,10 @@ export type ErrorType = Exclude<ErrorCode, typeof ErrorCode.AcceptanceFailed>;
 /** The urim/1 failover contract predates ordered acceptance. */
 export const FAILOVER_TYPES: ReadonlySet<ErrorType> = new Set(Object.values(legacyFallback));
 
-export function isFailureReason(code: ErrorCode): code is FailureReason {
-  return code === FailureReason.AcceptanceFailed || FAILOVER_TYPES.has(code);
+const failureReasons: ReadonlySet<unknown> = new Set(Object.values(FailureReason));
+
+export function isFailureReason(code: unknown): code is FailureReason {
+  return failureReasons.has(code);
 }
 
 export type Issue = { readonly path: string; readonly message: string };

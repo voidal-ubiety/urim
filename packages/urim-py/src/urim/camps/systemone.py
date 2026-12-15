@@ -10,13 +10,12 @@ from .shared import (
     Decoded,
     RawAnswer,
     argmax,
-    binary_confidence,
-    binary_label,
+    binary_answer,
+    native_answer,
     nonconformant,
     num,
     score_labels,
     to_answers,
-    vendor_confidence,
 )
 from .validation import validate_native_answers
 
@@ -50,19 +49,16 @@ def _decode_one(name: str, q: Question, a: Any, sentinel: bool) -> RawAnswer | N
     if not isinstance(a, dict):
         return None
     if q.type == "noul":
-        p = num(a.get("noul"))
-        return None if p is None else RawAnswer(name, binary_label(p), binary_confidence(p), p, None, "urim_derived")
+        return binary_answer(name, a.get("noul"))
     if q.type == "choice":
-        return RawAnswer(
-            name, a.get("choice"), vendor_confidence(a, sentinel), a.get("choice"), a.get("confidence"), "native"
-        )
+        return native_answer(name, a, a.get("choice"), a.get("choice"), sentinel)
     labels = score_labels(q)
     given = a.get("probabilities")
     probs: dict[str, Any] = given if isinstance(given, dict) else {}
     ps = [num(probs.get(str(i))) for i in range(len(labels))]
     vals = [-1.0 if p is None else p for p in ps]
     label = None if all(v < 0 for v in vals) else labels[argmax(vals)]
-    return RawAnswer(name, label, vendor_confidence(a, sentinel), a.get("score"), a.get("confidence"), "native")
+    return native_answer(name, a, label, a.get("score"), sentinel)
 
 
 def decode(d: Definition, tier: Tier, body: Any, *, unavailable_sentinel: bool = False) -> Decoded:

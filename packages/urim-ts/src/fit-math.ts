@@ -1,4 +1,4 @@
-// C: pure fitting math for `urim fit` (design §6, D8). No I/O; every function is hand-checked in test/fit-math.test.ts.
+// Pure threshold fitting over scored examples. No model calls are made here.
 import type { Objective } from "./types.ts";
 
 /** One scored prediction on the threshold's question: portable confidence and whether value == label. */

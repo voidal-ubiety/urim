@@ -3,7 +3,7 @@
 The Node and Python drivers run the same independently specified expectations against source or
 installed SDK exports. They make no network requests. The historical
 [51-case corpus](../contracts/poc-1/cases.json) stays unchanged; its native bodies reach the actual
-compiled HTTP adapter and registered V2 client, not only a fabricated decoded-body API.
+compiled HTTP adapter and registered policy client, not only a fabricated decoded-body API.
 
 The additional [wire cases](wire-cases.json) cover media types, strict UTF-8, duplicate decoded
 member names, chunked reads, exact/over byte and nesting limits, inaccurate Content-Length,
@@ -40,10 +40,28 @@ published score and mixed-choice probabilities total 0.9999 and 1.005 respective
 reject those illustrative distributions under the existing portable-envelope tolerance. Live
 precision, serving revision, and provider-specific error bodies require native evidence.
 
+The [model lifecycle cases](model-lifecycle.json) pin direct selector discovery, historical
+adapter revisions and zero-send checks for explicit targets, defaults and fallbacks. The
+[Liquid System One](https://docs.liquid.ai/lfm/models/d1) cases use synthetic text, PNG and
+JPEG choice requests for each eligible selector. The image samples only exercise signatures
+and transport placement. No live result or account entitlement is implied.
+
+Review the [Jev models](../contracts/poc-1/README.md#jev-image-input),
+[OpenAI Decisions guide](https://developers.openai.com/api/docs/guides/decisions),
+[Liquid lifecycle notices](https://docs.liquid.ai/lfm/help/deprecations) and
+[Perplexity previous versions](https://docs.perplexity.ai/docs/decisions/decisions#previous-versions)
+before changing the snapshot. The Liquid ultra hold is separate from vendor deprecations.
+
 The [Perplexity Decider fixture](perplexity-decider.json) checks ungrounded System One requests
 sent to `/v1/decisions`. Synthetic replies exercise named result correlation, score values,
 metadata validation, error routing, and model identity. An alias echo or a different reported
 model leaves the serving revision unresolved. Locate and web grounding are rejected at setup.
+
+The [Fastino GLiDE fixture](fastino-glide.json) uses a scripted [hosted Choice](https://docs.fastino.ai/concepts/glide-choice).
+The [TypeScript](fastino-glide.mts) and [Python](fastino_glide.py) consumers use explicit adapters.
+They check the duplicate charge, ordered option probabilities, native margin, reported engine,
+credential header, terminal auth, retry hints and malformed replies. The installed CLI runs
+the same request through recorded input and injected HTTP. All responses and usage are synthetic.
 
 The [SageMaker fixture](sagemaker-decider.json) exercises Strands Decider through a mocked
 ordinary `InvokeEndpoint` call. The pinned triage request and reply are synthetic and their

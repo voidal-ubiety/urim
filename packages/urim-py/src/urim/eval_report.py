@@ -8,16 +8,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import quote
 
 from .canonical import sha256
 from .eval_analysis import inspect_command
 from .jsonfmt import stringify
-
-if TYPE_CHECKING:
-    from .cli import CliIo
-    from .routing import RoutingTarget
+from .routing import RoutingTarget
 
 _GLYPHS = ("o", "<>", "[]", "+")
 
@@ -160,15 +157,15 @@ def _plot_inputs(
     return currencies
 
 
-def write_markdown(
-    io: CliIo,
+def render_markdown(
     path: str,
     report_path: str,
     mode: str,
     rows: Sequence[dict[str, Any]],
     summary: dict[str, Any],
     configured: Sequence[RoutingTarget],
-) -> None:
+) -> dict[str, str]:
+    files: dict[str, str] = {}
     legend = _markers(summary["targets"], configured)
     target_rows = []
     for target in summary["targets"]:
@@ -199,9 +196,9 @@ def write_markdown(
     ]
     report = Path(path)
 
-    def write_chart(id: str, points: list[Point], x_axis: str, y_axis: str, y_max: int) -> None:
+    def add_chart(id: str, points: list[Point], x_axis: str, y_axis: str, y_max: int) -> None:
         image = f"{report.name}.{id}.svg"
-        io.write_text(str(report.with_name(image)), _scatter(points, x_axis, y_axis, y_max))
+        files[str(report.with_name(image))] = _scatter(points, x_axis, y_axis, y_max)
         lines.extend([f"![{_text(x_axis)} vs. {_text(y_axis)}](<{quote(image, safe='')}>)", ""])
 
     action = summary["action"]
@@ -236,7 +233,7 @@ def write_markdown(
             ]
         )
     for index, (currency, points) in enumerate(dataset.items(), 1):
-        write_chart(
+        add_chart(
             f"dataset-{index}",
             points,
             f"Estimated cost per 1,000 case trials ({currency})",
@@ -337,7 +334,7 @@ def write_markdown(
         y_max = 1 if binary else len(question["labels"]) - 1
         for currency, points in _plot_inputs(entries, legend, y_max).items():
             chart += 1
-            write_chart(f"scatter-{chart}", points, f"Estimated request cost ({currency})", axis, y_max)
+            add_chart(f"scatter-{chart}", points, f"Estimated request cost ({currency})", axis, y_max)
 
         question_rows = []
         for trial, item in entries:
@@ -470,4 +467,5 @@ def write_markdown(
             ),
         ]
     )
-    io.write_text(path, "\n".join(lines) + "\n")
+    files[path] = "\n".join(lines) + "\n"
+    return files

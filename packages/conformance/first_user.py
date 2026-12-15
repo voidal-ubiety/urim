@@ -6,7 +6,6 @@ from enum import StrEnum
 from typing import assert_type
 
 import httpx
-import urim
 from urim import (
     CapabilityProfile,
     CapabilityProfileVersion,
@@ -36,7 +35,6 @@ class Queue(StrEnum):
 
 
 async def main() -> None:
-    assert not hasattr(urim, "QuestionV2") and not hasattr(urim, "OptionV2")
     provider = Provider.TYPESAFE
     model = "jev-latest"
     endpoint = "https://api.typesafe.ai/v1/systemone"
@@ -146,7 +144,10 @@ async def main() -> None:
         assert read_answer(rejected, team) is None
         assert len(rejected.attempts) == 1
         assert sends == 2
-    print("billing 1; auth 401 1")
+    print(
+        f"{answer.selected_option_id.value} {len(result.attempts)}; "
+        f"{rejected.error.type} {rejected.error.status} {len(rejected.attempts)}"
+    )
 
 
 if __name__ == "__main__":

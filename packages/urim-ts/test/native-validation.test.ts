@@ -132,22 +132,12 @@ test("malformed sibling cannot hide behind a refusal", () => {
 });
 
 import { readFileSync } from "node:fs";
-import type { Request } from "../../contracts/poc-1/spec.ts";
+import { corpus } from "./contract-cases.ts";
 import {
   validateNativeAnswers,
   PROBABILITY_TOLERANCE,
   EXPECTATION_TOLERANCE,
 } from "../src/camps/validation.ts";
-const corpus = JSON.parse(
-  readFileSync(new URL("../../contracts/poc-1/cases.json", import.meta.url), "utf8"),
-) as {
-  cases: {
-    id: string;
-    request: Request;
-    nativeReply?: { body: unknown; bodyText?: string };
-    expected: { kind: string };
-  }[];
-};
 const profile = JSON.parse(
   readFileSync(new URL("../../contracts/poc-1/contract.json", import.meta.url), "utf8"),
 ) as Record<string, unknown>;
@@ -173,7 +163,7 @@ for (const v of corpus.cases.filter((v) => v.nativeReply && !v.nativeReply.bodyT
       ]),
     );
     const def = { ...triage, questions } as Definition;
-    // V1 numeric object keys reorder in JS. This V2 authoring case requires an explicitly ordered compiler.
+    // V1 numeric object keys reorder in JS. This ordered authoring case requires an explicitly ordered compiler.
     if (v.id === "integer_order") {
       const q = v.request.questions[0];
       assert.ok(q?.kind === "ordinal");

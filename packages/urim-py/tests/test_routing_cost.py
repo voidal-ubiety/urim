@@ -18,14 +18,14 @@ def cost(d, mode="total_estimated_exposure", limit=0.1):
             "entries": {t.id: {"perCall": 0.06, "currency": "USD"} for t in d.tiers},
         }
     )
-    return urim.CostPolicyV2(mode, limit, "USD", prices)
+    return urim.CostPolicy(mode, limit, "USD", prices)
 
 
 @run
 async def test_total_reservation():
     d, p, a = setup()
     p = replace(p, cost=cost(d), on=(*p.on, "budget"))
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert len(a.calls) == 1 and r.error.type == "budget"
     assert [a.outcome for a in r.attempts] == ["acceptance_failed", "skipped_budget"]
     assert r.attempts[0].cost.reserved_after == r.attempts[1].cost.reserved_after == "0.06"
@@ -58,7 +58,7 @@ async def test_attempt_allocation():
         )
 
     a.send_compiled = send
-    r = await urim.create_client_v2(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=100)
+    r = await urim.create_policy_client(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=100)
     assert r.ok and len(a.calls) == 2
     assert r.attempts[0].timing.timeout_scope == "attempt"
 
@@ -81,7 +81,7 @@ def prices(p, patches):
 async def test_per_attempt():
     d, p, a = setup()
     p = with_cost(d, p, "per_attempt_estimate")
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and len(a.calls) == 2 and r.attempts[1].cost.reserved_after == "0.12"
     assert r.attempts[1].cost.billing == "unknown" and urim.read_decision_envelope(to_json(r.envelope))[0]
 
@@ -91,7 +91,7 @@ async def test_exact_decimal_equality():
     d, p, a = setup()
     p = with_cost(d, p, limit=0.3)
     p = prices(p, {d.tiers[0].id: {"per_call": 0.1}, d.tiers[1].id: {"per_call": 0.2}})
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and r.attempts[1].cost.reserved_after == "0.3"
 
 
@@ -100,7 +100,7 @@ async def test_zero_is_known():
     d, p, a = setup()
     p = with_cost(d, p, limit=0)
     p = prices(p, {t.id: {"per_call": 0} for t in d.tiers})
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and r.attempts[1].cost.reserved_after == "0" and r.attempts[1].cost.unknown_after == 0
 
 
@@ -123,7 +123,7 @@ async def test_unknown(reason):
         }
     )
     p = prices(p, {d.tiers[0].id: patch})
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and len(a.calls) == 2
     assert r.attempts[0].cost.estimate is None and r.attempts[0].cost.reason == reason
     assert r.attempts[1].cost.unknown_before == 1 and r.attempts[1].cost.reserved_after == "0.06"
@@ -133,7 +133,7 @@ async def test_unknown(reason):
 async def test_explain_matches():
     d, p, a = setup()
     p = with_cost(d, p)
-    c = urim.create_client_v2(adapters=[a])
+    c = urim.create_policy_client(adapters=[a])
     plan = c.explain(d, {}, p)
     assert plan.ok and not a.calls and [s.action for s in plan.steps] == ["call", "skip_budget"]
     r = await c.decide(d, {}, p)
@@ -270,13 +270,13 @@ async def test_budget_skip_and_stop():
         )
 
     a.send_compiled = send
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok and len(a.calls) == 1 and r.envelope.fallback.reason == "budget"
     assert r.attempts[0].cost.billing == "not_dispatched"
     d, p, a = setup()
     p = prices(with_cost(d, p), {d.tiers[0].id: {"per_call": 0.2}})
     p = replace(p, on=tuple(v for v in p.on if v != "budget"))
-    c = urim.create_client_v2(adapters=[a])
+    c = urim.create_policy_client(adapters=[a])
     r = await c.decide(d, {}, p)
     assert r.error.type == "budget" and not a.calls and c.explain(d, {}, p).steps[0].action == "stop_budget"
 
@@ -294,7 +294,7 @@ async def test_charged_then_timeout_no_refund():
         await asyncio.Event().wait()
 
     a.send_compiled = send
-    r = await urim.create_client_v2(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=100)
+    r = await urim.create_policy_client(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=100)
     assert r.error.type == "budget" and len(charged) == 1
     assert r.attempts[0].cost.reserved_after == "0.06" and r.attempts[0].cost.billing == "unknown"
 
@@ -304,12 +304,12 @@ async def test_precall_deadline_and_cancel():
     d, p, a = setup()
     p = with_cost(d, p)
     ticks = iter([0, 100, 100, 100, 100, 100, 100])
-    r = await urim.create_client_v2(adapters=[a], now=lambda: next(ticks)).decide(d, {}, p, deadline_ms=50)
+    r = await urim.create_policy_client(adapters=[a], now=lambda: next(ticks)).decide(d, {}, p, deadline_ms=50)
     assert r.error.type == "all_tiers_failed" and not a.calls
     assert all(a.cost.reserved_after == "0" and not a.timing.dispatch_started for a in r.attempts)
     event = asyncio.Event()
     event.set()
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p, cancel=event)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p, cancel=event)
     assert r.error.type == "cancelled" and not r.attempts
 
 
@@ -323,7 +323,7 @@ async def test_total_timer_origin():
         await asyncio.Event().wait()
 
     a.send_compiled = send
-    r = await urim.create_client_v2(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=5)
+    r = await urim.create_policy_client(adapters=[a], now=lambda: 0).decide(d, {}, p, deadline_ms=5)
     assert r.error.type == "all_tiers_failed" and len(a.calls) == 1
     assert r.attempts[0].timing.timeout_scope == "total" and r.attempts[1].timing.total_remaining_ms == 0
 
@@ -343,7 +343,7 @@ async def test_invalid_cost(patch):
     d, p, a = setup()
     p = with_cost(d, p)
     p = replace(p, cost=replace(p.cost, **patch))
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.error.type == "invalid_definition" and not a.calls
 
 
@@ -354,7 +354,7 @@ async def test_byte_proxy_and_native_usage_distinct():
 
     d, p, a = setup()
     p = prices(with_cost(d, p, limit=1), {d.tiers[0].id: {"per_call": ABSENT, "per_m_input_tokens": 1}})
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {"text": "😀"}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {"text": "😀"}, p)
     assert r.ok
     size = len(stringify(a.calls[0].wire.body).encode())
     assert r.attempts[0].cost.input_bytes == size and r.attempts[0].cost.estimate == str(size / 1_000_000)
@@ -372,7 +372,7 @@ async def test_source_snapshot():
         entries[d.tiers[0].id] = replace(entries[d.tiers[0].id], per_call=0)
         return x
 
-    r = await urim.create_client_v2(adapters=[a]).decide(replace(d, prepare=prepare), {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(replace(d, prepare=prepare), {}, p)
     assert (
         r.error.type == "budget"
         and r.attempts[0].cost.estimate == "0.06"
@@ -384,7 +384,7 @@ async def test_source_snapshot():
 async def test_reader_corrupt_resource_trace():
     d, p, a = setup()
     p = with_cost(d, p, "per_attempt_estimate")
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok
     for key, value in [
         ("reservedAfter", "0"),
@@ -404,7 +404,7 @@ async def test_reader_corrupt_resource_trace():
 async def test_reader_rejects_boolean_timeout_coercion():
     d, p, a = setup()
     p = replace(p, targets=(replace(p.targets[0], timeout_ms=1), p.targets[1]))
-    r = await urim.create_client_v2(adapters=[a]).decide(d, {}, p)
+    r = await urim.create_policy_client(adapters=[a]).decide(d, {}, p)
     assert r.ok
     v = to_json(r.envelope)
     v["attempts"][0]["timing"]["effectiveTimeoutMs"] = True
@@ -416,6 +416,68 @@ async def test_deadline_at_adapter_entry():
     d, p, a = setup()
     p = with_cost(d, p)
     times = iter([0, 0, 100, 100, 100, 100, 100, 100])
-    r = await urim.create_client_v2(adapters=[a], now=lambda: next(times)).decide(d, {}, p, deadline_ms=50)
+    r = await urim.create_policy_client(adapters=[a], now=lambda: next(times)).decide(d, {}, p, deadline_ms=50)
     assert not a.calls
     assert all(x.cost.reserved_after == "0" and not x.timing.dispatch_started for x in r.attempts)
+
+
+@pytest.mark.parametrize("field", ["fallback-map", "fallback-string", "cost", "prices", "entry"])
+def test_reject_malformed_routing_before_binding_the_client(field):
+    definition, policy, adapter = setup()
+    raw = to_json(with_cost(definition, policy))
+    table = raw["cost"]["prices"]
+    if field == "fallback-map":
+        raw["on"] = {"provider_unavailable": False}
+    elif field == "fallback-string":
+        raw["on"] = ""
+    elif field == "cost":
+        raw["cost"]["maxCosts"] = 0
+    elif field == "prices":
+        table["entry"] = {}
+    else:
+        entry = table["entries"][definition.tiers[0].id]
+        entry["perCal"] = entry.pop("perCall")
+
+    with pytest.raises(urim.UrimError) as imported:
+        urim.RoutingPolicy.from_json(raw)
+    with pytest.raises(urim.UrimError) as inline:
+        urim.UrimClient(routing=raw, adapters=[adapter])
+    assert imported.value.type == inline.value.type == urim.ErrorCode.INVALID_DEFINITION.value
+    assert not adapter.calls
+
+
+def test_price_maps_keep_application_tier_keys_and_unknown_rates():
+    definition, policy, _ = setup()
+    raw = to_json(with_cost(definition, policy))
+    entry = {
+        "currency": "USD",
+        "perMInputTokens": None,
+        "source": None,
+    }
+    raw["cost"]["prices"]["entries"]["app/other@1"] = entry
+    imported = urim.RoutingPolicy.from_json(raw)
+    assert to_json(imported.cost.prices.entries["app/other@1"]) == entry
+    assert imported.on == tuple(raw["on"])
+
+
+@pytest.mark.parametrize("shape", ["cycle", "too_deep"])
+def test_non_json_routing_is_a_definition_error_before_dispatch(shape):
+    definition, policy, adapter = setup()
+    raw = to_json(with_cost(definition, policy))
+    if shape == "cycle":
+        raw["on"] = [raw]
+    else:
+        value = []
+        for _ in range(1200):
+            value = [value]
+        raw["on"] = value
+
+    with pytest.raises(urim.UrimError) as imported:
+        urim.RoutingPolicy.from_json(raw)
+    with pytest.raises(urim.UrimError) as inline:
+        urim.UrimClient(routing=raw, adapters=[adapter])
+    with pytest.raises(urim.UrimError) as typed:
+        urim.UrimClient(routing=replace(policy, on=raw["on"]), adapters=[adapter])
+    for error in (imported, inline, typed):
+        assert error.value.type == urim.ErrorCode.INVALID_DEFINITION.value
+    assert not adapter.calls

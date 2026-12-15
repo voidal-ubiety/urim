@@ -40,7 +40,7 @@ test("emitted contracts use camelCase keys only", () => {
 });
 
 test("golden envelope and shared output vectors use camelCase keys only", () => {
-  assert.deepEqual(snakeKeys(read("./golden/envelope.v1.example.json")), []);
+  assert.deepEqual(snakeKeys(read("./golden/envelope.example.json")), []);
   const client = read("../../shared-fixtures/client.vectors.json") as {
     expected: unknown;
     settled: unknown;

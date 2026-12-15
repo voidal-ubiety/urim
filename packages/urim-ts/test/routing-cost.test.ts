@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as urim from "../src/index.ts";
 import { JEV, OPENAI } from "./fixtures.ts";
 function setup() {
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     contract: "budget@1.0.0",
     tiers: [JEV, OPENAI],
     input: {
@@ -102,7 +102,7 @@ function setup() {
 }
 test("explicit total estimate reserves 0.06 and does not dispatch another 0.06 under 0.10", async () => {
   const s = setup();
-  const c = urim.createClientV2({ adapters: [s.adapter] });
+  const c = urim.createPolicyClient({ adapters: [s.adapter] });
   const r = await c.decide(s.def, {}, s.policy);
   assert.equal(s.calls.length, 1);
   assert.equal(r.error?.type, "budget");
@@ -122,7 +122,7 @@ test("a per-attempt allocation times out primary and leaves original total for f
     return s.calls.length === 1 ? await new Promise(() => {}) : s.reply(c, 0.9);
   };
   const r = await urim
-    .createClientV2({ adapters: [s.adapter], now: () => 0 })
+    .createPolicyClient({ adapters: [s.adapter], now: () => 0 })
     .decide(s.def, {}, s.policy, { deadlineMs: 100 });
   assert.ok(r.ok);
   assert.equal(s.calls.length, 2);
@@ -130,7 +130,7 @@ test("a per-attempt allocation times out primary and leaves original total for f
 });
 export { setup };
 const client = (s: ReturnType<typeof setup>, extra: any = {}) =>
-  urim.createClientV2({ adapters: [s.adapter], ...extra });
+  urim.createPolicyClient({ adapters: [s.adapter], ...extra });
 test("per-attempt mode permits both 0.06 calls and labels aggregate exposure honestly", async () => {
   const s = setup();
   s.policy.cost.mode = "per_attempt_estimate";
@@ -205,7 +205,7 @@ function contextualBudget(primaryCost: number, secondReason: "budget" | "timeout
     camp: "systemone",
     questionTypes: ["noul"],
   });
-  const definition = urim.defineDecisionV2({ ...s.def, tiers: [...s.def.tiers, third] });
+  const definition = urim.defineResolvedDecision({ ...s.def, tiers: [...s.def.tiers, third] });
   const a = { ...s.policy.targets[0], quality: [] };
   const b = { ...s.policy.targets[1], quality: [] };
   const c: urim.RoutingTarget = {
@@ -234,7 +234,7 @@ function contextualBudget(primaryCost: number, secondReason: "budget" | "timeout
   const sends: string[] = [];
   const adapter = (failure: "provider_unavailable" | "timeout") => ({
     provider: "*",
-    async sendCompiled(compiled: urim.CompiledRequestV2) {
+    async sendCompiled(compiled: urim.CompiledRequest) {
       const tierId = compiled.wire.tierId;
       sends.push(tierId);
       if (tierId !== JEV.id) return s.reply(compiled, 0.9);
@@ -409,7 +409,7 @@ test("compiled bytes are an explicit input proxy and per-call prices take preced
 test("price snapshots and provenance survive preparation and equality across callbacks", async () => {
   const s = setup();
   s.policy.cost.prices.entries[JEV.id].source = "synthetic-row";
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     ...s.def,
     prepare: (x) => {
       s.policy.cost.prices.entries[JEV.id].perCall = 0;
@@ -461,4 +461,93 @@ test("deadline revalidated at adapter entry prevents a delayed start from reserv
   });
   assert.equal(s.calls.length, 0);
   assert.ok(r.attempts.every((a) => a.cost?.reservedAfter === "0" && !a.timing?.dispatchStarted));
+});
+
+test("target summary groups repeats with bounded row visits", async () => {
+  const { summarizeTarget } = await import("../src/eval-cli.ts");
+  const { policy, def } = setup();
+  let visits = 0;
+  const cases = Array.from({ length: 80 }, (_, index) => ({
+    caseId: String(index),
+    input: {},
+    expected: null,
+  }));
+  const rows = cases.map(({ caseId }) => ({
+    get caseId() {
+      visits++;
+      return caseId;
+    },
+    target: policy.targets[0].tierId,
+    repeat: 1,
+    status: "answered",
+    observed: {},
+    expected: null,
+    match: null,
+    complete: true,
+    model: { returned: "fixture", resolved: "fixture" },
+    request: null,
+  })) as import("../src/eval-cli.ts").Trial[];
+
+  const summary = summarizeTarget({ target: policy.targets[0], decision: def }, rows, cases, 1);
+  assert.equal(summary.completeRepeatCases, cases.length);
+  assert.ok(visits <= 5 * rows.length, String(visits));
+});
+
+test("reject malformed fallback and price data before binding the client", () => {
+  const { policy, adapter, calls } = setup();
+  const { cost } = policy;
+  const { prices } = cost;
+  const misspelled = { ...prices.entries, [JEV.id]: { currency: "USD", perCal: 0.06 } };
+  for (const patch of [
+    { on: { provider_unavailable: false } },
+    { on: "" },
+    { cost: { ...cost, maxCosts: 0 } },
+    { cost: { ...cost, prices: { ...prices, entry: {} } } },
+    { cost: { ...cost, prices: { ...prices, entries: misspelled } } },
+  ]) {
+    const routing = { ...policy, ...patch };
+    const expected = { type: urim.ErrorCode.InvalidDefinition };
+    assert.throws(() => urim.RoutingPolicy.fromJSON(routing), expected, JSON.stringify(patch));
+    assert.throws(() => new urim.UrimClient({ routing, adapters: [adapter] }), expected);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("price maps keep application tier keys and unknown rates", () => {
+  const { policy } = setup();
+  const entry = {
+    currency: "USD",
+    perMInputTokens: null,
+    source: null,
+  };
+  policy.cost.prices.entries["app/other@1"] = entry;
+  const imported = urim.RoutingPolicy.fromJSON(policy);
+  assert.deepEqual(imported.cost?.prices?.entries["app/other@1"], entry);
+  assert.deepEqual(imported.on, policy.on);
+});
+
+test("client and advanced policy snapshots reject hidden costs before dispatch", async () => {
+  for (const field of ["cost", "perCall"]) {
+    const { def, policy, adapter, calls } = setup();
+    policy.cost.maxCost = 0;
+    const owner = field === "cost" ? policy : policy.cost.prices.entries[JEV.id];
+    Object.defineProperty(owner, field, { enumerable: false });
+
+    const expected = { type: urim.ErrorCode.InvalidDefinition };
+    assert.throws(() => urim.RoutingPolicy.fromJSON(policy), expected);
+    assert.throws(() => new urim.UrimClient({ routing: policy, adapters: [adapter] }), expected);
+
+    const result = await urim.createPolicyClient({ adapters: [adapter] }).decide(def, {}, policy);
+    assert.ok(!result.ok);
+    assert.equal(result.error.type, expected.type);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("a cycle cannot enter a routing policy", () => {
+  const { policy } = setup();
+  policy.on = [policy];
+  const expected = { type: urim.ErrorCode.InvalidDefinition };
+  assert.throws(() => urim.RoutingPolicy.fromJSON(policy), expected);
+  assert.throws(() => new urim.UrimClient({ routing: policy }), expected);
 });

@@ -8,22 +8,22 @@ from typing import Any, NoReturn
 
 from .boundary import from_json, json_name, to_json
 from .canonical import canonicalize, sha256
-from .decision_definition import DefinitionV2, define_decision_v2
-from .envelope_reader import json_v2
+from .decision_definition import ResolvedDefinition, define_resolved_decision
 from .errors import Issue, UrimError
 from .freeze import deep_freeze
 from .jsonfmt import pretty_canonical
 from .lock import descriptor_hash_for
-from .request import compile_request_v2
-from .routing import RoutingPolicy, _valid_policy
+from .request import _compile_captured_request
+from .routing import RoutingPolicy, _matches_definition, _snapshot_policy
 from .types import ParseFail, ParseOk, _Absent
+from .validation import is_json_value
 
 
 def _data(**values: Any) -> dict[str, Any]:
     return {json_name(k): to_json(v) for k, v in values.items()}
 
 
-BEHAVIORS_V2 = deep_freeze(
+EXECUTION_BEHAVIORS = deep_freeze(
     _data(
         hash="urim/canonical-json-1",
         request="urim/request-1",
@@ -49,21 +49,21 @@ class HookIds:
 
 
 @dataclass(frozen=True)
-class AdapterRevisionV2:
+class AdapterRevision:
     provider: str
     revision: str | None = None
 
 
 @dataclass(frozen=True)
-class RuntimeBindingsV2:
-    adapters: tuple[AdapterRevisionV2, ...]
+class RuntimeBindings:
+    adapters: tuple[AdapterRevision, ...]
     hook_ids: HookIds = HookIds()
     hooks: tuple[str, ...] = ()
     deadline_ms: float | None = None
 
 
 @dataclass(frozen=True)
-class EmittedV2:
+class EmittedExecution:
     document: Mapping[str, Any]
     json: str
     hash: str
@@ -71,7 +71,7 @@ class EmittedV2:
 
 
 @dataclass(frozen=True)
-class LockContractV2:
+class LockContract:
     id: str
     hash: str
 
@@ -79,7 +79,7 @@ class LockContractV2:
 @dataclass(frozen=True)
 class ExecutionLock:
     lock: int
-    contract: LockContractV2
+    contract: LockContract
     execution: Mapping[str, Any]
 
 
@@ -95,18 +95,18 @@ class _Identity:
 
 
 @dataclass(frozen=True)
-class CapturedExecutionV2:
-    d: DefinitionV2
+class CapturedExecution:
+    d: ResolvedDefinition
     policy: RoutingPolicy
     schema: Any
-    emitted: EmittedV2
+    emitted: EmittedExecution
 
 
 def _bad(message: str) -> NoReturn:
     raise UrimError("lock_violation", message)
 
 
-def _pins(d: DefinitionV2, adapters: Sequence[AdapterRevisionV2]) -> list[Any]:
+def _pins(d: ResolvedDefinition, adapters: Sequence[AdapterRevision]) -> list[Any]:
     result = []
     for tier in d.tiers:
         a = next((a for a in adapters if a.provider == tier.provider), None) or next(
@@ -122,10 +122,10 @@ def _pins(d: DefinitionV2, adapters: Sequence[AdapterRevisionV2]) -> list[Any]:
     return result
 
 
-def capture_execution_v2(
-    definition: DefinitionV2, policy: RoutingPolicy, bindings: RuntimeBindingsV2
-) -> CapturedExecutionV2:
-    d = define_decision_v2(
+def capture_execution(
+    definition: ResolvedDefinition, policy: RoutingPolicy, bindings: RuntimeBindings
+) -> CapturedExecution:
+    d = define_resolved_decision(
         contract=definition.contract,
         tiers=definition.tiers,
         input=definition.input,
@@ -133,12 +133,10 @@ def capture_execution_v2(
         prepare=definition.prepare,
         image_field=definition.image_field,
     )
-    if not _valid_policy(d, policy):
-        raise UrimError("invalid_definition", "invalid explicit V2 routing or metric policy")
-    policy = from_json(RoutingPolicy, to_json(policy))
-    bindings = from_json(RuntimeBindingsV2, to_json(bindings))
+    policy = _snapshot_policy(d, policy)
+    bindings = from_json(RuntimeBindings, to_json(bindings))
     if (
-        not json_v2(to_json(bindings))
+        not is_json_value(to_json(bindings))
         or any(
             not isinstance(a.provider, str)
             or not a.provider
@@ -164,12 +162,9 @@ def capture_execution_v2(
         if k in required and identity is None:
             limitations.append(f"unbound callback: {json_name(k)}")
     schema = to_json(d.input.to_json_schema())
-    if not json_v2(schema):
+    if not is_json_value(schema):
         raise UrimError("invalid_definition", "invalid input schema JSON")
     schema = deep_freeze(schema)
-    probe = define_decision_v2(
-        contract=d.contract, tiers=d.tiers, questions=d.questions, input=_Identity(schema), image_field=d.image_field
-    )
     probe_state = {} if d.image_field is None else {d.image_field: "data:image/png;base64,iVBORw0KGgo="}
     pins = _pins(d, bindings.adapters)
     for tier, pin in zip(d.tiers, pins, strict=True):
@@ -180,10 +175,11 @@ def capture_execution_v2(
     targets = []
     for tier in d.tiers:
         t = next(t for t in policy.targets if t.tier_id == tier.id)
-        c = compile_request_v2(
-            probe,
+        c = _compile_captured_request(
+            d,
             tier.id,
             probe_state,
+            prepared=True,
             capability=t.capability,
             endpoint=t.endpoint,
             api_version=t.api_version,
@@ -213,7 +209,7 @@ def capture_execution_v2(
         tiers=d.tiers,
         questions=d.questions,
         policy=p,
-        behaviors=BEHAVIORS_V2,
+        behaviors=EXECUTION_BEHAVIORS,
         bindings=_data(hooks=hooks, deadline_ms=bindings.deadline_ms),
         pins=pins,
         limitations=limitations,
@@ -221,14 +217,16 @@ def capture_execution_v2(
     if d.image_field is not None:
         document.update(_data(image_field=d.image_field))
     text = canonicalize(document)
-    return CapturedExecutionV2(
-        d, policy, schema, EmittedV2(deep_freeze(document), text, sha256(text), tuple(limitations))
+    return CapturedExecution(
+        d, policy, schema, EmittedExecution(deep_freeze(document), text, sha256(text), tuple(limitations))
     )
 
 
-def emit_v2(definition: DefinitionV2, policy: RoutingPolicy, bindings: RuntimeBindingsV2) -> EmittedV2:
+def emit_execution(
+    definition: ResolvedDefinition, policy: RoutingPolicy, bindings: RuntimeBindings
+) -> EmittedExecution:
     """Pure emission: schema callback only, never parse, prepare, transport or persistence."""
-    return capture_execution_v2(definition, policy, bindings).emitted
+    return capture_execution(definition, policy, bindings).emitted
 
 
 def _keys(v: Any, names: tuple[str, ...]) -> bool:
@@ -249,7 +247,11 @@ def _version_two(value: Any) -> bool:
 def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
     """Strict versioned reader; admission also compares with current registered code."""
     try:
-        if not json_v2(value) or not _keys(value, ("lock", "contract", "execution")) or not _version_two(value["lock"]):
+        if (
+            not is_json_value(value)
+            or not _keys(value, ("lock", "contract", "execution"))
+            or not _version_two(value["lock"])
+        ):
             _bad("unsupported or invalid lock format")
         c, d = value["contract"], value["execution"]
         if (
@@ -278,7 +280,7 @@ def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
             or d["profile"] != "urim/poc-1"
             or d["contract"] != c["id"]
             or sha256(canonicalize(d)) != c["hash"]
-            or canonicalize(d["behaviors"]) != canonicalize(BEHAVIORS_V2)
+            or canonicalize(d["behaviors"]) != canonicalize(EXECUTION_BEHAVIORS)
             or d["limitations"] != []
         ):
             _bad("invalid or unsupported execution document/hash")
@@ -298,7 +300,7 @@ def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
         from .question import question_from_json
         from .types import Tier
 
-        definition = define_decision_v2(
+        definition = define_resolved_decision(
             contract=c["id"],
             tiers=tuple(from_json(Tier, t) for t in d["tiers"]),
             questions=tuple(question_from_json(q) for q in d["questions"]),
@@ -340,14 +342,14 @@ def parse_execution_lock(value: Any) -> ParseOk | ParseFail:
             {k: v for k, v in t.items() if not (k in ("endpoint", json_name("timeout_ms")) and v is None)}
             for t in p["targets"]
         ]
-        if not _valid_policy(definition, from_json(RoutingPolicy, restored)):
+        if not _matches_definition(definition, RoutingPolicy.from_json(restored)):
             _bad("invalid execution policy")
-        return ParseOk(ExecutionLock(2, LockContractV2(c["id"], c["hash"]), deep_freeze(d)))
+        return ParseOk(ExecutionLock(2, LockContract(c["id"], c["hash"]), deep_freeze(d)))
     except Exception:
-        return ParseFail((Issue("lock", "invalid, corrupt, unbound or unsupported V2 lock"),))
+        return ParseFail((Issue("lock", "invalid, corrupt, unbound or unsupported execution lock"),))
 
 
-def create_execution_lock(emitted: EmittedV2) -> ExecutionLock:
+def create_execution_lock(emitted: EmittedExecution) -> ExecutionLock:
     if (
         emitted.limitations
         or emitted.document["limitations"]
@@ -357,7 +359,7 @@ def create_execution_lock(emitted: EmittedV2) -> ExecutionLock:
         _bad("cannot lock an unbound or corrupt execution")
     value = _data(
         lock=2,
-        contract=LockContractV2(emitted.document["contract"], emitted.hash),
+        contract=LockContract(emitted.document["contract"], emitted.hash),
         execution=emitted.document,
     )
     result = parse_execution_lock(value)
@@ -367,7 +369,7 @@ def create_execution_lock(emitted: EmittedV2) -> ExecutionLock:
     return lock
 
 
-def validate_execution_lock(lock: ExecutionLock, emitted: EmittedV2) -> None:
+def validate_execution_lock(lock: ExecutionLock, emitted: EmittedExecution) -> None:
     result = parse_execution_lock(to_json(lock))
     if (
         not result.ok
@@ -381,9 +383,9 @@ def validate_execution_lock(lock: ExecutionLock, emitted: EmittedV2) -> None:
 def serialize_execution_lock(lock: ExecutionLock) -> str:
     result = parse_execution_lock(to_json(lock))
     if not result.ok:
-        _bad("refusing to serialize invalid V2 lock")
+        _bad("refusing to serialize invalid execution lock")
     return pretty_canonical(to_json(result.value))
 
 
-def pins_current_v2(d: DefinitionV2, emitted: EmittedV2, adapters: Sequence[AdapterRevisionV2]) -> bool:
+def pins_current(d: ResolvedDefinition, emitted: EmittedExecution, adapters: Sequence[AdapterRevision]) -> bool:
     return canonicalize(_pins(d, adapters)) == canonicalize(emitted.document["pins"])

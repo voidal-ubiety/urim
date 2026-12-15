@@ -25,7 +25,7 @@ import {
   type RoutingPolicy,
   type RoutingTarget,
   type SchemaAdapter,
-  type SettledV2,
+  type SettledDecision,
   type UrimClientOptions,
 } from "@voidal-ubiety/urim";
 
@@ -664,7 +664,7 @@ async function identityCheck(): Promise<void> {
   ] as const) {
     const productionSends: string[] = [],
       productionBodies: string[] = [],
-      settled: SettledV2[] = [];
+      settled: SettledDecision[] = [];
     const prod = makeClient(
       row,
       questionIds,

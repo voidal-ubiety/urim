@@ -1,10 +1,10 @@
-// Test helper: the no-argument provider factories `urim/adapters` ships, found by enumeration so tests
-// never hard-code a vendor's name (only provider source may name a vendor).
+// Exercise every zero-argument HTTP adapter factory, including compiled-only adapters.
 import * as mod from "../src/adapters/index.ts";
-import type { Adapter } from "../src/index.ts";
 
-export const shippedAdapterNames: string[] = Object.entries(mod)
-  .filter(([, factory]) => typeof factory === "function" && factory.length === 0)
-  .map(([name]) => name);
-export const shippedAdapters = (): Adapter[] =>
-  shippedAdapterNames.map((k) => (mod as unknown as Record<string, () => Adapter>)[k]!());
+type Factory = (typeof mod)[keyof typeof mod];
+const factories = Object.entries(mod).filter(
+  (entry): entry is [string, Extract<Factory, () => unknown>] =>
+    typeof entry[1] === "function" && entry[1].length === 0,
+);
+export const shippedAdapterNames = factories.map(([name]) => name);
+export const shippedAdapters = () => factories.map(([, factory]) => factory());

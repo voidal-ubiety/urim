@@ -1,12 +1,12 @@
 # Portable execution identity and locks
 
-The opt-in V2 client emits `urimContract: 2` and admits `lock: 2`. Legacy builders, CLI and lock readers
+The policy client emits `urimContract: 2` and admits `lock: 2`. Legacy builders, CLI and lock readers
 remain version 1. This is a programmatic code-first API, not a loader that executes JSON as code.
 A lock is an inspectable configuration identity, not a signature, binary attestation or permission grant.
 
 ## Bound public data
 
-`emitV2` / `emit_v2` produces `document`, canonical `json`, a `sha256:` hash and explicit `limitations`.
+`emitExecution` / `emit_execution` produces `document`, canonical `json`, a `sha256:` hash and explicit `limitations`.
 The document contains the ordered definition (including schema, question/option and tier order),
 normalized routing targets, capability profiles with their full model/endpoint/API/header conditions,
 quality/cost/price policy, default/per-target deadlines, descriptor content hashes, selected adapter
@@ -37,10 +37,10 @@ implementation or environment behind an unchanged ID cannot be detected: the cal
 its ID. Locks do not establish equivalent callback semantics, source truth, account access or model
 accuracy. Mutable serving aliases remain aliases; returned and unknown resolved identity stay native facts.
 
-The HTTP revision 2 declares the [V2 wire policy](TRANSPORT.md#v2-wire-policy). Response behavior
+The HTTP revision 2 declares the [Compiled wire policy](TRANSPORT.md#compiled-wire-policy). Response behavior
 `urim/response-2` also forwards the already-pinned descriptor's explicit unavailable-confidence
-setting through both V2 decoding/quality passes. Defaults keep that extension disabled. Existing
-strong V2 locks with older declarations fail current registration; deliberately regenerate/review
+setting through both ordered decoding/quality passes. Defaults keep that extension disabled. Existing
+strong ordered locks with older declarations fail current registration; deliberately regenerate/review
 them from the same code-first definitions and desired policy after upgrading. The schema markers
 and canonical hash algorithm stay unchanged; do not automatically bless a changed lock at startup.
 
@@ -50,13 +50,13 @@ Provide the same adapters, callback IDs and default deadline for emission and ex
 with an existing reviewed `decision`, `policy`, and `adapters`:
 
 ```ts
-import { createClientV2, createExecutionLock, type HookIds } from "@voidal-ubiety/urim";
+import { createPolicyClient, createExecutionLock, type HookIds } from "@voidal-ubiety/urim";
 const hookIds: HookIds = { input: "app/input-1" };
 const deps = { adapters, hookIds };
-const inspection = createClientV2(deps);
+const inspection = createPolicyClient(deps);
 const emitted = inspection.emit(decision, policy); // schema only; no parse, prepare or HTTP
 const lock = createExecutionLock(emitted); // refuses unbound/corrupt data; retain/review this artifact
-const client = createClientV2({
+const client = createPolicyClient({
   ...deps,
   mode: "prod",
   registrations: [
@@ -70,23 +70,23 @@ const client = createClientV2({
 ```
 
 ```python
-from urim import create_client_v2, create_execution_lock, HookIds, RegistrationV2
+from urim import create_policy_client, create_execution_lock, HookIds, PolicyBoundRegistration
 
 deps = dict(adapters=adapters, hook_ids=HookIds(input="app/input-1"))
-inspection = create_client_v2(**deps)
+inspection = create_policy_client(**deps)
 emitted = inspection.emit(decision, policy)
 lock = create_execution_lock(emitted)
-client = create_client_v2(
+client = create_policy_client(
     **deps,
     mode="prod",
-    registrations=[RegistrationV2(decision, policy, lock)],
+    registrations=[PolicyBoundRegistration(decision, policy, lock)],
 )
 ```
 
 Do not regenerate locks automatically at startup to bless changed configuration. Load the retained
 artifact with `parseExecutionLock` / `parse_execution_lock`. Parse failures return issues. On
 success, TypeScript returns an `ExecutionLock` in `lock` and Python returns it in `value`.
-These readers check the V2 format, the normalized document and its self-consistent hash.
+These readers check the `lock: 2` format, the normalized document and its self-consistent hash.
 
 Pass the parsed lock and the current emitted identity to `validateExecutionLock` /
 `validate_execution_lock`. Validation returns no value on success and raises
@@ -98,8 +98,8 @@ ports. Booleans, strings, null, fractions and other version values are rejected.
 emit `2`; readers do not retain lexical spelling. The hand-authored
 [numeric version cases](contracts/poc-1/lock-versions.json) exercise both fields independently,
 with self-hashes recomputed so unsupported-version checks are separate from hash corruption.
-Standalone emission takes `RuntimeBindingsV2`: adapter provider/revision data, hook IDs, present
-custom hooks and default deadline. Python adapter records are `AdapterRevisionV2`. `client.emit`
+Standalone emission takes `RuntimeBindings`: adapter provider/revision data, hook IDs, present
+custom hooks and default deadline. Python adapter records are `AdapterRevision`. `client.emit`
 derives these from actual bindings and is preferred to manually declaring callback presence.
 
 SDK `prod` requires at least one registration, validates every registration at construction and
@@ -122,16 +122,16 @@ an autonomous worker or establish released/live-provider conformance.
 
 `emit`/`parseLock`/`serializeLock` and their Python equivalents retain their existing formats. Existing
 V1 absent/null descriptor pins remain readable and usable as **legacy-unbound**. V1 callback identity
-is presence-only; a V1 lock cannot certify V2 semantics. A supplied nonnull V1 descriptor pin is now
+is presence-only; a V1 lock cannot certify ordered decision semantics. A supplied nonnull V1 descriptor pin is now
 enforced at production startup, call and attempt/send transitions. Deliberately wrong or stale pins
 fail; nullable legacy locks do not silently acquire stronger guarantees.
 
 V1 fit now captures known descriptor hashes before evaluation, rechecks them before producing a lock,
 and emits null only for an unknown descriptor. Fitting an empty corpus is not quality evidence.
-There is no V2 fit/calibration workflow. To move to V2, retain the old lock as V1, rebuild the ordered
+Calibration runs on record definitions. Keep the original lock, rebuild the ordered
 code-first definition with reviewed capability/policy data, declare callback and adapter revisions,
-emit/review a new contract, and create a new lock. Never relabel a V1 lock as V2. Earlier V2 envelope
-hashes were informational and cannot be used as V2 execution locks; older envelopes remain readable.
+emit/review a new contract, and create a new lock. Never relabel a V1 lock as `lock: 2`. Earlier `urim/2` envelope
+hashes were informational and cannot be used as ordered execution locks; older envelopes remain readable.
 
 Private context manifests, grants, run/account references and database/cache access remain outside
 this public schema and SDK request path. Offline identity/parity tests do not measure hallucination,

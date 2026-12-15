@@ -1,4 +1,4 @@
-// C: helpers shared by the camp codecs: label-space checks, the binary confidence rule, usage.
+// Shared answer construction, label checks, confidence and token usage.
 import { UrimError } from "../errors.ts";
 import type { Answer, Answers, ConfidenceSource, Definition, Question, Tier } from "../types.ts";
 
@@ -54,6 +54,37 @@ export const binaryLabel = (p: number): "yes" | "no" => (p >= 0.5 ? "yes" : "no"
  *  Computed client-side; the systemone reply does not return it. */
 export const binaryConfidence = (p: number): number =>
   Math.round(((Math.max(p, 1 - p) - 0.5) / 0.5) * 1e12) / 1e12; // 12-dp rounding removes float noise (0.95 -> 0.9, not 0.8999...)
+
+export function binaryAnswer(name: string, probability: unknown): RawAnswer | undefined {
+  const p = num(probability);
+  if (p === null) return undefined;
+
+  return {
+    name,
+    label: binaryLabel(p),
+    confidence: binaryConfidence(p),
+    nativeValue: p,
+    nativeConfidence: null,
+    confidenceSource: "urim_derived",
+  };
+}
+
+export function nativeAnswer(
+  name: string,
+  answer: Record<string, unknown>,
+  label: unknown,
+  nativeValue: unknown,
+  sentinel: boolean,
+): RawAnswer {
+  return {
+    name,
+    label,
+    confidence: vendorConfidence(answer, sentinel),
+    nativeValue,
+    nativeConfidence: answer["confidence"],
+    confidenceSource: "native",
+  };
+}
 
 /** Index of the largest probability; first wins on a tie. */
 export const argmax = (ps: readonly number[]): number =>

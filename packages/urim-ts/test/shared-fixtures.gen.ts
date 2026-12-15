@@ -1,5 +1,5 @@
 import { identityFixture } from "./identity-fixture.ts";
-import { createClientV2, createExecutionLock, serializeExecutionLock } from "../src/index.ts";
+import { createPolicyClient, createExecutionLock, serializeExecutionLock } from "../src/index.ts";
 // Generates packages/shared-fixtures/*.vectors.json from the TS reference implementation.
 // Run: node test/shared-fixtures.gen.ts   (shared-fixtures.test.ts fails if the files are stale)
 import { readFileSync, writeFileSync } from "node:fs";
@@ -711,6 +711,7 @@ const cliCases: { name: string; argv: string[] }[] = [
       "out.lock",
     ],
   },
+  { name: "providers registry collision", argv: ["providers", "--registry", "registry.json", "--out", "./registry.json"] },
   { name: "providers missing output", argv: ["providers", "--registry", "registry.json"] },
   { name: "unknown command", argv: ["nope"] },
   { name: "help long", argv: ["--help"] },
@@ -732,8 +733,8 @@ export const cliVectors = async () => {
         if (v === undefined) throw new Error(`ENOENT ${p}`);
         return v;
       },
-      writeText: async (p, t) => {
-        files[p] = t;
+      async publish(outputs) {
+        for (const [path, chunks] of outputs) files[path] = Array.from(chunks).join("");
       },
       out: (line) => stdout.push(line),
       err: (line) => stderr.push(line),
@@ -1002,7 +1003,7 @@ const write = (file: string, v: unknown) =>
   writeFileSync(new URL(file, shared), JSON.stringify(v, null, 2) + "\n");
 if (process.argv[1]?.endsWith("shared-fixtures.gen.ts")) {
   const identity = identityFixture(),
-    emitted = createClientV2(identity.deps).emit(identity.definition, identity.policy);
+    emitted = createPolicyClient(identity.deps).emit(identity.definition, identity.policy);
   write("identity.vectors.json", {
     json: emitted.json,
     hash: emitted.hash,

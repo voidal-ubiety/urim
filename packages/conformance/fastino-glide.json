@@ -1,0 +1,48 @@
+{
+  "provenance": {
+    "mode": "vendor-documented schema with synthetic request, reply, probabilities and usage",
+    "reviewedOn": "2026-12-14",
+    "interface": "https://docs.fastino.ai/inference/systemone",
+    "choice": "https://docs.fastino.ai/concepts/glide-choice",
+    "catalog": "https://docs.fastino.ai/concepts/models",
+    "errors": "https://docs.fastino.ai/troubleshooting/errors"
+  },
+  "endpoint": "https://api.fastino.ai/v1/systemone",
+  "request": {
+    "model": "fastino/GLiDE",
+    "state": {
+      "text": "I was charged twice."
+    },
+    "questions": {
+      "team": {
+        "type": "choice",
+        "instructions": "Choose the team.",
+        "criteria": {
+          "billing": "Payments and invoices",
+          "technical": "Application or integration problems",
+          "fraud": "Suspected fraudulent activity"
+        }
+      }
+    }
+  },
+  "reply": {
+    "model": "glide",
+    "answers": {
+      "team": {
+        "type": "choice",
+        "choice": "billing",
+        "confidence": 0.75,
+        "probabilities": {
+          "billing": 0.85,
+          "technical": 0.1,
+          "fraud": 0.05
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 42,
+      "output_tokens": 1
+    },
+    "token_usage": 43
+  }
+}

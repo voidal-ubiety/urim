@@ -92,7 +92,7 @@ def test_decode_matches_ts(c):
 
 
 def test_envelope_matches_ts_golden():
-    golden = load(TS / "test/golden/envelope.v1.example.json")
+    golden = load(TS / "test/golden/envelope.example.json")
     ok = next(c for c in CODEC["decode"] if c["name"] == "systemone triage ok")
     d = decode_reply(TRIAGE, JEV, WireReply(200, {}, ok["body"]))
     assert isinstance(d, DecodedOk)

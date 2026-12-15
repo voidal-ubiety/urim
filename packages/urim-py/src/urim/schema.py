@@ -1,7 +1,7 @@
 """A/C: schema adapters behind the D9 barrier {parse, to_json_schema}.
 
 - ``json_schema_adapter``: zero-dependency adapter for a hand-written JSON Schema + validator function.
-- ``pydantic_schema``: optional; Pydantic v2 is imported lazily, so it is not a required runtime dependency.
+- ``pydantic_schema``: optional; Pydantic 2 is imported lazily, so it is not a required runtime dependency.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def json_schema_adapter(schema: Any, validate: Callable[[Any], list[Issue]]) -> 
 
 
 def pydantic_schema(model: type) -> _Adapter:
-    """Adapt a Pydantic v2 BaseModel. parse returns the model's JSON-mode dict (plain data, D9)."""
+    """Adapt a Pydantic 2 BaseModel. parse returns the model's JSON-mode dict (plain data, D9)."""
     from pydantic import ValidationError  # lazy: optional extra
 
     def parse(v: Any) -> ParseOk | ParseFail:

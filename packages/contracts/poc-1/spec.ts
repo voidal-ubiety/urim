@@ -1,7 +1,36 @@
-/** Type-only view of the implemented response boundary. Cases/rationales remain independent data. */
-export type {
-  JsonV2 as Json, RequestV2 as Request,
-  ConfidenceV2 as Confidence, DistributionV2 as Distribution, AnswerV2 as Answer,
-  QuestionOutcome, ProjectionV2 as Projection, DecisionEnvelope, DecisionResult,
-} from "../../urim-ts/src/decision-types.ts";
-export type { Question, QuestionOption } from "../../urim-ts/src/question.ts";
+/** Synthetic cases are authored separately from the SDK and checked against its public contracts. */
+import type { DecisionProjection, DecisionRequest } from "../../urim-ts/src/decision-types.ts";
+
+type ObjectData = Record<string, unknown>;
+export type ContractCase = {
+  id: string;
+  rationale: string;
+  sources: string[];
+  request: DecisionRequest;
+  condition?: string;
+  policyRejectedIds?: string[];
+  nativeReply?: { body: ObjectData; bodyText?: string };
+  expected:
+    | { kind: "request"; wire: { path: string; body: ObjectData } }
+    | {
+        kind: "result";
+        projection: DecisionProjection;
+        raw?: unknown;
+      }
+    | {
+        kind: "error";
+        type: string;
+        reason: string;
+      };
+  witness?: {
+    rule: string;
+    path: string[];
+    expected?: unknown;
+  };
+};
+
+export type ContractCorpus = {
+  profile: string;
+  evidenceKind: string;
+  cases: ContractCase[];
+};

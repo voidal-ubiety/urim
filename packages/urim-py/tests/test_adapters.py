@@ -166,11 +166,12 @@ def test_adapters_are_opt_in_and_serve_their_provider():
     shipped = shipped_factories()
     assert len(shipped) >= 2 and not any(hasattr(urim, n) for n in shipped)
     assert fake_adapter().provider == JEV.provider and fake_adapter().credential_env == FAKE_ENV
-    camps = []
-    for f in shipped.values():  # each shipped adapter = HTTP adapter of its descriptor
-        real = f()
+    adapters = [factory() for factory in shipped.values()]
+    assert len({adapter.provider for adapter in adapters}) == len(adapters)
+    camps = set()
+    for real in adapters:
         d = DESCRIPTORS[real.provider]
         assert (real.provider, real.credential_env) == (d.provider, d.auth[0].env)
-        camps.append(d.camp)
-    assert sorted(camps) == ["decisions", "systemone"]
+        camps.add(d.camp)
+    assert camps == {"decisions", "systemone"}
     assert openai_decisions().credential_env == "OPENAI_API_KEY"

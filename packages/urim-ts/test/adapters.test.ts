@@ -140,11 +140,13 @@ test("adapters are not exported from the main entry (opt-in import only)", async
   for (const n of shippedAdapterNames) assert.equal(main[n], undefined, n);
 });
 test("adapter only serves its own provider", () => assert.equal(fakeAdapter().provider, JEV.provider));
-test("each shipped adapter is the HTTP adapter of its descriptor (one systemone, one decisions)", () => {
-  const camps = shippedAdapters().map((a) => {
+test("opt-in factories serve distinct providers, cover both camps and use descriptor credentials", () => {
+  const adapters = shippedAdapters();
+  assert.equal(new Set(adapters.map((a) => a.provider)).size, adapters.length);
+  const camps = adapters.map((a) => {
     const d = DESCRIPTORS[a.provider]!;
     assert.deepEqual([a.provider, a.credentialEnv], [d.provider, d.auth[0]!.env]);
     return d.camp;
   });
-  assert.deepEqual([...camps].sort(), ["decisions", "systemone"]);
+  assert.deepEqual(new Set(camps), new Set(["decisions", "systemone"]));
 });

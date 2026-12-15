@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Literal
 
 from .errors import ErrorType
+from .question import Question
 from .types import Camp, Tier
 
 
@@ -25,6 +26,7 @@ class Provider(StrEnum):
     GOOGLE = "google"
     AWS = "aws"
     CLOUDFLARE = "cloudflare"
+    FASTINO = "fastino"
     PERPLEXITY = "perplexity"
     MICROSOFT = "microsoft"
 
@@ -35,6 +37,71 @@ ORDERED_HTTP_PROVIDERS = (
     Provider.LIQUID_AI.value,
     Provider.PERPLEXITY.value,
 )
+
+# Exact D1 selectors reviewed for the System One images array.
+_LIQUID_IMAGE_MODELS = ("d1.2", "d1.3", "d1.3-ultra")
+
+_CATALOG: dict[str, tuple[str, ...]] = {
+    Provider.TYPESAFE: ("jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"),
+    Provider.OPENAI: ("gpt-6-luna",),
+    Provider.LIQUID_AI: _LIQUID_IMAGE_MODELS,
+    Provider.PERPLEXITY: (
+        "pplx-decider-v1.3",
+        "pplx-decider-flash-v1.3",
+        "pplx-decider-latest",
+        "pplx-decider-flash-latest",
+        "perplexity/pplx-decider-latest",
+        "perplexity/pplx-decider-flash-latest",
+        "pplx-decider-v1.2",
+        "pplx-decider-v1-27b",
+        "pplx-decider-v1.1-27b",
+    ),
+}
+
+
+def decision_models(provider: str) -> tuple[str, ...]:
+    """Reviewed direct selectors in this package. Each operation still needs a scoped routing target."""
+    return _CATALOG.get(provider, ())
+
+
+def inactive_model_reason(provider: str, model: str) -> str | None:
+    """Only explicit lifecycle decisions block a caller pin. Never substitute a model."""
+    name = model.strip().lower()
+    if provider == Provider.LIQUID_AI:
+        if name in ("d1", "d1.1"):
+            return f"Liquid {name} is deprecated. Review d1.2."
+        if name == "d1-ultra":
+            return "Liquid d1-ultra is deprecated. Review d1.3-ultra."
+        if name == "d1.2-ultra":
+            return "Liquid d1.2-ultra is on hold pending lifecycle confirmation."
+    if provider == Provider.PERPLEXITY and name.removeprefix("perplexity/") == "pplx-decider-flash-v1.2":
+        return (
+            "Perplexity pplx-decider-flash-v1.2 is deprecated. "
+            "Review pplx-decider-flash-v1.3 or pplx-decider-flash-latest."
+        )
+    return None
+
+
+FASTINO_GLIDE_MODEL = "fastino/GLiDE"
+FASTINO_GLIDE_ENDPOINT = "https://api.fastino.ai/v1/systemone"
+
+
+def is_fastino_glide_scope(
+    model: str,
+    url: str,
+    api_version: str | None,
+    headers: Mapping[str, str],
+    questions: tuple[Question, ...],
+) -> bool:
+    return (
+        model == FASTINO_GLIDE_MODEL
+        and url == FASTINO_GLIDE_ENDPOINT
+        and api_version is None
+        and not headers
+        and len(questions) == 1
+        and questions[0].kind == "choice"
+    )
+
 
 GEMINI_DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions"
 GEMINI_DECISIONS_MODEL = "gemini-decision-1"
@@ -268,7 +335,7 @@ DESCRIPTORS: Mapping[str, Descriptor] = {
     "fastino": Descriptor(
         "fastino",
         "systemone",
-        "https://api.fastino.ai/v1/systemone",
+        FASTINO_GLIDE_ENDPOINT,
         (AuthSpec("x-api-key", None, "FASTINO_API_KEY"), _bearer("FASTINO_API_KEY")),
         ErrorMap(
             {
@@ -279,7 +346,7 @@ DESCRIPTORS: Mapping[str, Descriptor] = {
             (),
             ("retry-after", "x-should-retry"),
         ),  # F1
-        models={"GLiDE": _m("fastino/GLiDE", "glide", "fastino/GLiDE")},  # F2
+        models={"GLiDE": _m(FASTINO_GLIDE_MODEL, "glide", FASTINO_GLIDE_MODEL)},  # F2
         served_model_header="x-fastino-served-model",  # TODO(vendor-fact): request id
         sources=("https://docs.fastino.ai/openapi.json", "https://docs.fastino.ai/inference/systemone.md"),
     ),
@@ -322,6 +389,7 @@ __all__ = [
     "Descriptor",
     "ErrorMap",
     "ModelSpec",
+    "decision_models",
     "descriptor_for",
     "header",
     "model_spec_for",
@@ -333,8 +401,9 @@ JEV_IMAGE_HEADER = "typesafe-danger-zone-images"
 
 
 def native_image_binding(provider: str, model: str) -> str | None:
+    if provider == Provider.LIQUID_AI and model in _LIQUID_IMAGE_MODELS:
+        return "images"
     return {
         ("typesafe", "jev-preview"): "asset",
-        ("liquid", "d1.2"): "images",
         ("openai", "gpt-6-luna"): "content",
     }.get((provider, model))

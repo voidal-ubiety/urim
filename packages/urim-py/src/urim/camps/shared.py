@@ -1,4 +1,4 @@
-"""C: helpers shared by the camp codecs: label-space checks, the binary confidence rule, usage."""
+"""Shared answer construction, label checks, confidence and token usage."""
 
 from __future__ import annotations
 
@@ -84,6 +84,18 @@ def binary_confidence(p: float) -> float:
     Rounded to 12 dp exactly as urim-ts does (Math.round(x * 1e12) / 1e12; half rounds up)."""
     x = ((max(p, 1 - p) - 0.5) / 0.5) * 1e12
     return math.floor(x + 0.5) / 1e12
+
+
+def binary_answer(name: str, probability: Any) -> RawAnswer | None:
+    p = num(probability)
+    if p is None:
+        return None
+
+    return RawAnswer(name, binary_label(p), binary_confidence(p), p, None, "urim_derived")
+
+
+def native_answer(name: str, answer: Mapping[str, Any], label: Any, value: Any, sentinel: bool) -> RawAnswer:
+    return RawAnswer(name, label, vendor_confidence(answer, sentinel), value, answer.get("confidence"), "native")
 
 
 def argmax(ps: list[float]) -> int:

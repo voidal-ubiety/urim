@@ -4,10 +4,8 @@ Define a decision with yes/no, choice, or ordinal questions. Urim selects a tier
 
 Python 3.11 or later.
 
-The version below is the alpha.2 release candidate.
-
 ```sh
-python -m pip install "urim[httpx]==0.1.0a2"
+python -m pip install "urim[httpx]==0.1.0a1"
 ```
 
 ## First decision
@@ -21,15 +19,15 @@ from urim import read_answer
 
 result = await client.decide(definition, {"text": "I was charged twice."})
 if not result.ok:
-    raise result.error
+    raise RuntimeError(f"{result.error.type}: {result.error.message}")
 
 answer = read_answer(result, team)
 print(answer.selected_option_id if answer else None)  # billing
 ```
 
-The standalone example prints `billing 1; auth 401 1`. Its second invocation demonstrates terminal authentication failure. `client.explain()` returns a plan without sending a request.
+The standalone example prints `billing 1; auth 401 1`. The second call returns a terminal HTTP 401. Check the credentials before retrying. A missing checked answer on a successful call means the question or its options did not match. `client.explain()` returns a plan without sending a request.
 
-The current source also supports grouped choice decisions with `FlowBranch` and `define_decision_flow`. Use the same client to read a typed disposition and the selected path.
+The client also supports grouped choice decisions with `FlowBranch` and `define_decision_flow`. Use the same client to read a typed disposition and the selected path.
 See [Decision flows](../DECISIONS.md#decision-flows).
 
 ## Evaluate providers
@@ -40,11 +38,61 @@ Set credentials when you create the client. An explicit provider credential over
 
 The main entry point is `urim`. Install the `httpx` extra for HTTP adapters and the `pydantic` extra to adapt Pydantic input schemas.
 
-Run `python -m urim --help` to list the commands in your installation. Builds with the comparison CLI and manual also support `python -m urim eval compare --help` and `python -m urim man`. Read the [CLI manual](src/urim/CLI.md) for options and examples. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
+Run `python -m urim --help` to see the installed commands. The published alpha includes `providers`. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
 
 See [OpenTelemetry tracing](https://github.com/voidal-ubiety/urim/blob/main/packages/TELEMETRY.md) for the optional client integration.
 
-### Native image input (alpha.2 candidate)
+## Alpha.2 source build (`0.1.0a2`)
+
+The source build adds `urim eval compare`, `urim eval inspect`, `urim man` and native image input. See the [CLI manual](src/urim/CLI.md) for examples.
+
+### Question types
+
+```python
+from urim import Choice, Noul, QuestionOption, Score, read_answer, read_boolean
+
+team = Choice(
+    id="team",
+    instructions="Who should handle this?",
+    options=(QuestionOption("billing", "Payments"), QuestionOption("support", "Technical help")),
+)
+urgent = Noul(id="urgent", instructions="Is service blocked?")
+impact = Score(
+    id="impact",
+    instructions="Rate the impact.",
+    levels=(QuestionOption("low", "Work can continue"), QuestionOption("high", "Work has stopped")),
+)
+```
+
+Pass `questions=[team, urgent, impact]` to `define_decision`. After `decide`,
+`read_boolean(result, urgent)` returns `True`, `False` or `None` when unanswered.
+`read_answer(result, urgent)` keeps the yes/no selection and native probability.
+
+### Choose a model
+
+```python
+from urim import Provider, decision_models
+
+models = decision_models(Provider.LIQUID_AI)
+```
+
+This source build lists reviewed selectors for the four direct providers. Liquid returns
+`d1.2`, `d1.3` and `d1.3-ultra`. Match the exact ID to a routing target and capability
+profile for your operation. The list is local and makes no account or availability check.
+
+An inactive pin, including a fallback, stops the decision with `invalid_definition` before
+dispatch. Review the suggested replacement and update your policy explicitly.
+Recorded comparisons keep their original selectors.
+
+### Experimental Fastino GLiDE
+
+Import `Provider` from `urim` and `fastino_glide` from `urim.adapters`.
+Use `Provider.FASTINO`, model `fastino/GLiDE` and `adapters=[fastino_glide()]` on the client.
+Set `FASTINO_API_KEY`. This source adapter handles one named Choice with JSON object state at
+[the hosted endpoint](https://docs.fastino.ai/inference/systemone). Confidence is the difference
+between the top two probabilities. The reported engine `glide` leaves the serving revision unknown.
+
+### Native image input
 
 Declare the top-level field of the prepared input that contains a PNG or JPEG data URL. The same
 argument works on a development DecisionFlow. Use an input schema that accepts the photo field.
@@ -63,7 +111,7 @@ photo = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
 result = await client.decide(inspection, {"text": "Inspect the kit", "photo": photo})
 ```
 
-Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`.
+Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`, `d1.3` or `d1.3-ultra`.
 For JPEG bytes, use the prefix `data:image/jpeg;base64,`. For Jev, configure the
 [image feature header](../contracts/poc-1/README.md#jev-image-input) on the target and its capability profile.
 The SDK sends the image in the provider's native request and preserves the remaining state.

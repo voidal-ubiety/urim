@@ -7,6 +7,8 @@ class QuestionKind(StrEnum):
     BINARY = "binary"
     CHOICE = "choice"
     ORDINAL = "ordinal"
+    NOUL = BINARY
+    SCORE = ORDINAL
 
 
 class OutcomeStatus(StrEnum):
@@ -73,7 +75,7 @@ class ConfidenceOrigin(StrEnum):
     URIM_DERIVED = "urim_derived"
 
 
-class ConfidenceFormulaV2(StrEnum):
+class DecisionConfidenceFormula(StrEnum):
     PROVIDER_UNSPECIFIED = "provider_unspecified"
     BINARY_MARGIN_V1 = "binary_margin_v1"
 

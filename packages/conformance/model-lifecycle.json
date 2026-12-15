@@ -1,0 +1,29 @@
+{
+  "catalog": {
+    "jev": ["jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"],
+    "openai": ["gpt-6-luna"],
+    "liquid": ["d1.2", "d1.3", "d1.3-ultra"],
+    "perplexity": [
+      "pplx-decider-v1.3", "pplx-decider-flash-v1.3", "pplx-decider-latest", "pplx-decider-flash-latest",
+      "perplexity/pplx-decider-latest", "perplexity/pplx-decider-flash-latest",
+      "pplx-decider-v1.2", "pplx-decider-v1-27b", "pplx-decider-v1.1-27b"
+    ]
+  },
+  "inactive": [
+    ["liquid", "d1", "d1.2"],
+    ["liquid", "d1.1", "d1.2"],
+    ["liquid", "d1-ultra", "d1.3-ultra"],
+    ["liquid", "d1.2-ultra", "hold"],
+    ["perplexity", "pplx-decider-flash-v1.2", "pplx-decider-flash-v1.3"],
+    ["perplexity", "perplexity/pplx-decider-flash-v1.2", "pplx-decider-flash-v1.3"]
+  ],
+  "adapterRevisions": {
+    "liquid": "urim/http-3/sha256:aa28f476ce3d3e8caf06192bcb33a478f98b14e77d1e1ad4dea56c84b8ed3f30",
+    "perplexity": "urim/http-3/sha256:f1c17a757dbf137f6e082c66194b899d62fcbf38318e9ea0963e86ee2547fa42"
+  },
+  "photos": {
+    "png": "data:image/png;base64,iVBORw0KGgo=",
+    "jpeg": "data:image/jpeg;base64,/9j/4AD/2Q=="
+  },
+  "unsupportedImages": ["d1", "d1.1", "d1-ultra", "d1.2-ultra", "d1.3-preview", "D1.3", "d1.3 "]
+}

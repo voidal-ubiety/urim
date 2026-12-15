@@ -12,12 +12,11 @@ from .shared import (
     DecodedFail,
     RawAnswer,
     argmax,
-    binary_confidence,
-    binary_label,
+    binary_answer,
+    native_answer,
     nonconformant,
     num,
     to_answers,
-    vendor_confidence,
 )
 from .validation import validate_native_answers
 
@@ -54,13 +53,9 @@ def encode(d: Definition, wire_model: str, input: Any) -> Any:
 def _decode_one(name: str, q: Question, a: dict[str, Any], sentinel: bool) -> RawAnswer | None:
     t = a.get("type")
     if t == "predicate":
-        p = num(a.get("probability"))
-        # OpenAI returns no predicate confidence: Urim derives |2p - 1| and says so (urim_derived).
-        return None if p is None else RawAnswer(name, binary_label(p), binary_confidence(p), p, None, "urim_derived")
-    if t == "choice":  # a boolean choice never equals a string label -> nonconformant later
-        return RawAnswer(
-            name, a.get("choice"), vendor_confidence(a, sentinel), a.get("choice"), a.get("confidence"), "native"
-        )
+        return binary_answer(name, a.get("probability"))
+    if t == "choice":
+        return native_answer(name, a, a.get("choice"), a.get("choice"), sentinel)
     if t == "score":
         probs = (
             [p for p in a.get("probabilities", []) if isinstance(p, dict)]
@@ -73,14 +68,7 @@ def _decode_one(name: str, q: Question, a: dict[str, Any], sentinel: bool) -> Ra
             value = num(next((p.get("probability") for p in probs if p.get("label") == label), None))
             ps.append(-1.0 if value is None else float(value))
         selected = None if all(p < 0 for p in ps) else labels[argmax(ps)]
-        return RawAnswer(
-            name,
-            selected,
-            vendor_confidence(a, sentinel),
-            a.get("score"),
-            a.get("confidence"),
-            "native",
-        )
+        return native_answer(name, a, selected, a.get("score"), sentinel)
     return None
 
 

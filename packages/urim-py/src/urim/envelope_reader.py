@@ -1,8 +1,7 @@
-"""Required V2 members/self-consistency; no provenance, capability or model attestation."""
+"""Required envelope members/self-consistency; no provenance, capability or model attestation."""
 
 from __future__ import annotations
 
-import math
 import re
 from datetime import datetime
 from typing import Any, get_args
@@ -10,42 +9,9 @@ from typing import Any, get_args
 from .boundary import json_name
 from .camps.shared import num
 from .camps.validation import EXPECTATION_TOLERANCE, PROBABILITY_TOLERANCE
-from .cost import cost_trace_ok_v2
+from .cost import cost_trace_ok
 from .errors import ErrorType, Issue
-
-
-def unit_v2(v: Any) -> bool:
-    n = num(v)
-    return n is not None and 0 <= n <= 1
-
-
-def count_v2(v: Any) -> bool:
-    n = num(v)
-    return n is not None and n == int(n) and 0 <= n <= 2**53 - 1
-
-
-def binary_margin_v2(p: float) -> float:
-    return math.floor(abs(2 * p - 1) * 1e12 + 0.5) / 1e12
-
-
-def json_v2(v: Any, max_depth: int = 64, ancestors: set[int] | None = None, depth: int = 0) -> bool:
-    if depth > max_depth:
-        return False
-    if v is None or isinstance(v, (str, bool)):
-        return True
-    if type(v) in (int, float):
-        return num(v) is not None
-    if type(v) not in (dict, list):
-        return False
-    seen = set() if ancestors is None else ancestors
-    if id(v) in seen:
-        return False
-    if isinstance(v, dict) and any(not isinstance(k, str) for k in v):
-        return False
-    seen.add(id(v))
-    ok = all(json_v2(x, max_depth, seen, depth + 1) for x in (v.values() if isinstance(v, dict) else v))
-    seen.remove(id(v))
-    return ok
+from .validation import binary_margin, is_count, is_json_value, is_unit_interval
 
 
 def _answer_ok(a: Any) -> bool:
@@ -62,14 +28,14 @@ def _answer_ok(a: Any) -> bool:
     source = c.get("source")
     formula = c.get("formula")
     native = c.get(json_name("native_value"))
-    if json_name("native_value") not in c or (native is not None and not unit_v2(native)):
+    if json_name("native_value") not in c or (native is not None and not is_unit_interval(native)):
         return False
     if "value" not in c or "source" not in c or "formula" not in c:
         return False
     if val is None:
         if source is not None or formula is not None:
             return False
-    elif not unit_v2(val) or source not in ("native", "urim_derived"):
+    elif not is_unit_interval(val) or source not in ("native", "urim_derived"):
         return False
     if source == "native" and (formula != "provider_unspecified" or val != native):
         return False
@@ -82,10 +48,10 @@ def _answer_ok(a: Any) -> bool:
     if a.get("kind") == "binary":
         return (
             number is not None
-            and unit_v2(number)
+            and is_unit_interval(number)
             and d is None
             and selected == ("yes" if number >= 0.5 else "no")
-            and val == binary_margin_v2(number)
+            and val == binary_margin(number)
             and source == "urim_derived"
             and formula == "binary_margin_v1"
             and native is None
@@ -107,7 +73,7 @@ def _answer_ok(a: Any) -> bool:
             not isinstance(item, dict)
             or not isinstance(item.get(json_name("option_id")), str)
             or not item[json_name("option_id")]
-            or not unit_v2(item.get("probability"))
+            or not is_unit_interval(item.get("probability"))
         ):
             return False
         ids.append(item[json_name("option_id")])
@@ -124,14 +90,14 @@ def _answer_ok(a: Any) -> bool:
     )
 
 
-def projection_issues_v2(v: Any) -> list[Issue]:
+def projection_issues(v: Any) -> list[Issue]:
     if not isinstance(v, dict):
         return [Issue("$", "projection must be an object")]
     issues = []
 
     def need(path: str, ok: bool) -> None:
         if not ok:
-            issues.append(Issue(path, "invalid V2 member or inconsistent semantics"))
+            issues.append(Issue(path, "invalid envelope member or inconsistent semantics"))
 
     os = v.get("outcomes")
     answered = 0
@@ -191,7 +157,7 @@ def projection_issues_v2(v: Any) -> list[Issue]:
         "usage",
         isinstance(u, dict)
         and all(
-            json_name(k) in u and (u[json_name(k)] is None or count_v2(u[json_name(k)]))
+            json_name(k) in u and (u[json_name(k)] is None or is_count(u[json_name(k)]))
             for k in ("input_tokens", "output_tokens")
         ),
     )
@@ -201,7 +167,7 @@ def projection_issues_v2(v: Any) -> list[Issue]:
 _ERROR_TYPES = frozenset(get_args(ErrorType))
 
 
-def _timestamp_v2(v: Any) -> bool:
+def _timestamp(v: Any) -> bool:
     if (
         not isinstance(v, str)
         or re.fullmatch(
@@ -219,7 +185,7 @@ def _timestamp_v2(v: Any) -> bool:
         return False
 
 
-def _timing_ok_v2(a: dict[str, Any]) -> bool:
+def _timing_ok(a: dict[str, Any]) -> bool:
     if "timing" not in a:
         return "cost" not in a
     raw = a["timing"]
@@ -255,18 +221,18 @@ def _timing_ok_v2(a: dict[str, Any]) -> bool:
     if scope == "transport" and not t["dispatch_started"]:
         return False
     if "cost" in a:
-        if not cost_trace_ok_v2(a["cost"]):
+        if not cost_trace_ok(a["cost"]):
             return False
         if (a["cost"]["billing"] == "unknown") != t["dispatch_started"]:
             return False
     return True
 
 
-def _attempt_details_v2(a: dict[str, Any]) -> bool:
-    if not _timing_ok_v2(a):
+def _attempt_details(a: dict[str, Any]) -> bool:
+    if not _timing_ok(a):
         return False
     p, error, cap = a.get("projection"), a.get("error"), a.get("capability")
-    if "projection" in a and projection_issues_v2(p):
+    if "projection" in a and projection_issues(p):
         return False
     if "error" in a and (
         not isinstance(error, dict)
@@ -281,7 +247,7 @@ def _attempt_details_v2(a: dict[str, Any]) -> bool:
         )
         or error.get("type") not in _ERROR_TYPES | {"acceptance_failed"}
         or ("tier" in error and error["tier"] != a["tier"])
-        or ("status" in error and not (count_v2(error["status"]) and 100 <= error["status"] <= 599))
+        or ("status" in error and not (is_count(error["status"]) and 100 <= error["status"] <= 599))
         or (json_name("request_id") in error and not isinstance(error[json_name("request_id")], str))
         or (
             json_name("retry_after_ms") in error
@@ -313,7 +279,7 @@ def _attempt_details_v2(a: dict[str, Any]) -> bool:
             not isinstance(qid, str)
             or qid in ids
             or r["metric"] not in ("native_confidence", "binary_margin_v1")
-            or not all(v is None or unit_v2(v) for v in (r["cutoff"], r["value"]))
+            or not all(v is None or is_unit_interval(v) for v in (r["cutoff"], r["value"]))
         ):
             return False
         ids.add(qid)
@@ -349,13 +315,13 @@ def _attempt_details_v2(a: dict[str, Any]) -> bool:
 
 
 def read_decision_envelope(v: Any) -> tuple[bool, list[Issue]]:
-    if not isinstance(v, dict) or not json_v2(v, 128):
+    if not isinstance(v, dict) or not is_json_value(v, 128):
         return False, [Issue("$", "envelope must contain bounded acyclic JSON")]
-    issues = projection_issues_v2(v)
+    issues = projection_issues(v)
 
     def need(path: str, ok: bool) -> None:
         if not ok:
-            issues.append(Issue(path, "missing or invalid V2 frame member"))
+            issues.append(Issue(path, "missing or invalid decision frame member"))
 
     need("envelope", v.get("envelope") == "urim/2")
     c = v.get("contract")
@@ -378,8 +344,8 @@ def read_decision_envelope(v: Any) -> tuple[bool, list[Issue]]:
         and all(
             isinstance(c, dict)
             and all(k in c for k in ("value", "source", "passes", "confidence"))
-            and (c["value"] is None or unit_v2(c["value"]))
-            and (c["confidence"] is None or unit_v2(c["confidence"]))
+            and (c["value"] is None or is_unit_interval(c["value"]))
+            and (c["confidence"] is None or is_unit_interval(c["confidence"]))
             and c["source"] in ("lock", "default", "none")
             and type(c["passes"]) is bool
             for c in v["thresholds"].values()
@@ -395,7 +361,7 @@ def read_decision_envelope(v: Any) -> tuple[bool, list[Issue]]:
                 and isinstance(f.get("from"), str)
                 and isinstance(f.get("reason"), str)
                 and f["reason"] in _ERROR_TYPES | {"acceptance_failed", "unsupported"}
-                and count_v2(f.get("attempts"))
+                and is_count(f.get("attempts"))
             )
         ),
     )
@@ -410,7 +376,7 @@ def read_decision_envelope(v: Any) -> tuple[bool, list[Issue]]:
             and a["outcome"] in _ERROR_TYPES | {"ok", "skipped_budget", "acceptance_failed", "skipped_unsupported"}
             and num(a.get(json_name("latency_ms"))) is not None
             and a[json_name("latency_ms")] >= 0
-            and _attempt_details_v2(a)
+            and _attempt_details(a)
             for a in ats
         ),
     )
@@ -457,5 +423,5 @@ def read_decision_envelope(v: Any) -> tuple[bool, list[Issue]]:
     )
     ids = v.get(json_name("request_ids"))
     need(json_name("request_ids"), isinstance(ids, dict) and all(isinstance(x, str) for x in ids.values()))
-    need("at", _timestamp_v2(v.get("at")))
+    need("at", _timestamp(v.get("at")))
     return not issues, issues
