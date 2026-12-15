@@ -3,8 +3,7 @@
 # Provider descriptors/adapter entries and the POC contract's source-citation README may name it
 # for its source citations. The installed consumer and built-in controls use the
 # real provider ID to exercise built-in adapter and credential selection.
-# The rest of the tests and fixtures use neutral fake-systemone IDs. In the private repo
-# only the publicly synced paths (.public-paths) are checked.
+# Other tests and fixtures use neutral fake-systemone IDs.
 #   Usage: scripts/check-provider-names [repo-dir]      (bash 3.2 safe)
 set -euo pipefail
 repo="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -23,6 +22,10 @@ packages/conformance/decision-flow/consumer.py
 packages/conformance/decision-flow/refund.json
 packages/conformance/first-user.mts
 packages/conformance/first_user.py
+packages/conformance/recorded/decision.mjs
+packages/conformance/recorded/decision.py
+packages/conformance/recorded/replies.jsonl
+packages/conformance/recorded/routing.json
 packages/conformance/provider-eval/check.py
 packages/conformance/provider-eval/grouped-price.json
 packages/conformance/provider-eval/oracle.json

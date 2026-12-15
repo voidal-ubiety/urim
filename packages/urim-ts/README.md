@@ -4,10 +4,8 @@ Define a decision with yes/no, choice, or ordinal questions. Urim selects a tier
 
 Node.js 23.6 or later.
 
-The version below is the alpha.2 release candidate.
-
 ```sh
-npm install @voidal-ubiety/urim@0.1.0-alpha.2
+npm install @voidal-ubiety/urim@0.1.0-alpha.1
 ```
 
 ## First decision
@@ -16,7 +14,7 @@ The [runnable TypeScript example](https://github.com/voidal-ubiety/urim/blob/mai
 
 ```sh
 npm install --save-dev typescript @types/node
-npx tsc --strict --module NodeNext --target ES2022 first-user.mts
+npx tsc --strict --module NodeNext --target ES2022 --types node first-user.mts
 node first-user.mjs
 ```
 
@@ -26,15 +24,15 @@ The example reads the selected queue from a successful decision.
 import { readAnswer } from "@voidal-ubiety/urim";
 
 const result = await client.decide(definition, { text: "I was charged twice." });
-if (!result.ok) throw result.error;
+if (!result.ok) throw new Error(result.error.message, { cause: result.error });
 
 const queue = readAnswer(result, team)?.selectedOptionId;
 console.log(queue); // billing
 ```
 
-The standalone example prints `billing 1; auth 401 1`. Its second invocation demonstrates terminal authentication failure. `client.explain()` returns a plan without sending a request.
+The standalone example prints `billing 1; auth 401 1`. The second call returns a terminal HTTP 401. Check the credentials before retrying. A missing checked answer on a successful call means the question or its options did not match. `client.explain()` returns a plan without sending a request.
 
-The current source also supports grouped choice decisions with `FlowBranch` and `defineDecisionFlow`. Use the same client to read a typed disposition and the selected path.
+The client also supports grouped choice decisions with `FlowBranch` and `defineDecisionFlow`. Use the same client to read a typed disposition and the selected path.
 See [Decision flows](../DECISIONS.md#decision-flows).
 
 ## Evaluate providers
@@ -45,11 +43,67 @@ Set credentials when you create the client. An explicit provider credential over
 
 The main entry point is `@voidal-ubiety/urim`. Optional adapters are in `@voidal-ubiety/urim/adapters` and optional Zod support is in `@voidal-ubiety/urim/zod`.
 
-Run `npx --package=@voidal-ubiety/urim -- urim --help` to list the commands in your installation. Builds with the comparison CLI and manual also support `urim eval compare --help` and `urim man`. Read the [CLI manual](CLI.md) for options and examples. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
+Run `npx --package=@voidal-ubiety/urim -- urim --help` to see the installed commands. The published alpha includes `providers`. See the [routing guide](https://github.com/voidal-ubiety/urim/blob/main/packages/DECISIONS.md#routing-rules) for typed policies and JSON import.
 
 See [OpenTelemetry tracing](https://github.com/voidal-ubiety/urim/blob/main/packages/TELEMETRY.md) for the optional client integration.
 
-### Native image input (alpha.2 candidate)
+## Alpha.2 source build (`0.1.0-alpha.2`)
+
+The source build adds `urim eval compare`, `urim eval inspect`, `urim man` and native image input. See the [CLI manual](CLI.md) for examples.
+
+### Question types
+
+```ts
+import { Choice, Noul, Score, readAnswer, readBoolean } from "@voidal-ubiety/urim";
+
+const team = Choice({
+  id: "team",
+  instructions: "Who should handle this?",
+  options: [
+    { id: "billing", description: "Payments" },
+    { id: "support", description: "Technical help" },
+  ],
+});
+const urgent = Noul({ id: "urgent", instructions: "Is service blocked?" });
+const impact = Score({
+  id: "impact",
+  instructions: "Rate the impact.",
+  levels: [
+    { id: "low", description: "Work can continue" },
+    { id: "high", description: "Work has stopped" },
+  ],
+});
+```
+
+Pass `questions: [team, urgent, impact]` to `defineDecision`. After `decide`,
+`readBoolean(result, urgent)` returns `true`, `false` or `undefined` when unanswered.
+`readAnswer(result, urgent)` keeps the yes/no selection and native probability.
+
+### Choose a model
+
+```ts
+import { decisionModels, Provider } from "@voidal-ubiety/urim";
+
+const models = decisionModels(Provider.LiquidAI);
+```
+
+This source build lists reviewed selectors for the four direct providers. Liquid returns
+`d1.2`, `d1.3` and `d1.3-ultra`. Match the exact ID to a routing target and capability
+profile for your operation. The list is local and makes no account or availability check.
+
+An inactive pin, including a fallback, stops the decision with `invalid_definition` before
+dispatch. Review the suggested replacement and update your policy explicitly.
+Recorded comparisons keep their original selectors.
+
+### Experimental Fastino GLiDE
+
+Import `Provider` from `@voidal-ubiety/urim` and `fastinoGlide` from `@voidal-ubiety/urim/adapters`.
+Use `Provider.Fastino`, model `fastino/GLiDE` and `adapters: [fastinoGlide()]` on the client.
+Set `FASTINO_API_KEY`. This source adapter handles one named Choice with JSON object state at
+[the hosted endpoint](https://docs.fastino.ai/inference/systemone). Confidence is the difference
+between the top two probabilities. The reported engine `glide` leaves the serving revision unknown.
+
+### Native image input
 
 To inspect a PNG or JPEG, declare the top-level field of the prepared input that contains its data URL.
 Use the same option on a development DecisionFlow. This example reuses your decision and its
@@ -61,7 +115,7 @@ const photo = "data:image/png;base64," + pngBytes.toString("base64"); // Node Bu
 const result = await client.decide(inspection, { text: "Inspect the kit", photo });
 ```
 
-Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`.
+Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`, `d1.3` or `d1.3-ultra`.
 For JPEG bytes, use the prefix `data:image/jpeg;base64,`. For Jev, configure the
 [image feature header](../contracts/poc-1/README.md#jev-image-input) on the target and its capability profile.
 The SDK sends the image in the provider's native request and preserves the remaining state.

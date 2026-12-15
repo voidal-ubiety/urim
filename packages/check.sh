@@ -8,6 +8,18 @@ here="$(cd "$(dirname "$0")" && pwd)"
 read -r -a pythons <<< "${PYTHONS:-python3}"
 tools="${TOOLS:-$(dirname "${pythons[0]}")}"
 
+# Resolve caller-relative paths before changing into the package directories.
+for i in "${!pythons[@]}"; do
+  case "${pythons[$i]}" in
+    /*) ;;
+    */*) pythons[$i]="$PWD/${pythons[$i]}" ;;
+  esac
+done
+case "$tools" in
+  /*) ;;
+  *) tools="$PWD/$tools" ;;
+esac
+
 step() { printf '\n== %s\n' "$*"; }
 
 step "no tracked drafts/ or research/"

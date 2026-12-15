@@ -11,7 +11,7 @@ const registry = parseRegistry(JSON.parse(registryText));
 test("checked-in providers.generated.ts is up to date with the example registry", () =>
   assert.equal(
     readFileSync(new URL("../src/providers.generated.ts", import.meta.url), "utf8"),
-    generateProviders(registry, { source: "test/fixtures/registry.example.json" }),
+    generateProviders(registry, { source: "test/fixtures/registry.example.json", importFrom: "./define.ts" }),
   ));
 test("constant names follow Namespace.Model_version", () => {
   assert.deepEqual(FakeSystemOne.Jev_1_14_0, JEV);
@@ -62,3 +62,21 @@ test("registry with a duplicate constant name is rejected", () =>
       ],
     }),
   ));
+
+test("generated providers work outside the source tree and use legal constant names", () => {
+  const data = JSON.parse(registryText);
+  data.providers[0].models[0].model = "3-mini";
+  data.providers[1].models = [];
+  const source = generateProviders(parseRegistry(data), { source: "fixture.json" });
+
+  assert.match(source, /from "@voidal-ubiety\/urim"/);
+  assert.match(source, /_3Mini_1_14_0:/);
+});
+
+test("duplicate, reserved and shadowing namespaces are rejected", () => {
+  for (const name of ["class", "await", "Object", "tier", "Cloudflare"]) {
+    const data = JSON.parse(registryText);
+    data.providers[0].namespace = name;
+    assert.throws(() => parseRegistry(data), /namespace/);
+  }
+});

@@ -8,19 +8,18 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, TypeVar, Unpack, overload
 
 from .adapters import http_adapter
-from .boundary import to_json
-from .decision_definition import DefinitionV2, OrderedDefinition, define_decision_v2
+from .decision_definition import OrderedDefinition, ResolvedDefinition, define_resolved_decision
 from .decision_flow import DecisionFlow, FlowPlan, FlowPlanSuccess, FlowResult
 from .decision_observer import DecisionTelemetry, ObserveDecision
-from .decision_types import DecisionResult, ErrorV2, ExecutionPlan, ExecutionPlanFailureV2, FailureV2
+from .decision_types import DecisionError, DecisionFailure, DecisionResult, ExecutionPlan, ExecutionPlanFailure
 from .define import tier
 from .descriptors import DESCRIPTORS, ORDERED_HTTP_PROVIDERS
-from .envelope_reader import json_v2
 from .errors import ErrorCode, Issue, UrimError, invalid_definition
-from .execution import AdapterV2, ClientV2, RegistrationV2, SettledV2
-from .execution_lock import EmittedV2, ExecutionLock, HookIds
+from .execution import DecisionAdapter, PolicyBoundRegistration, PolicyClient, SettledDecision
+from .execution_lock import EmittedExecution, ExecutionLock, HookIds
 from .routing import RoutingPolicy
 from .types import ABSENT, QuestionType, Tier, _Absent
+from .validation import is_json_value
 from .vocabulary import ClientMode
 
 _Disposition = TypeVar("_Disposition", bound=str)
@@ -34,7 +33,7 @@ _QUESTION_TYPES: dict[str, QuestionType] = {
 
 @dataclass(frozen=True)
 class UrimRegistration:
-    definition: DefinitionV2 | OrderedDefinition
+    definition: ResolvedDefinition | OrderedDefinition
     lock: ExecutionLock
 
 
@@ -44,15 +43,17 @@ class _ClientOptions(TypedDict, total=False):
     now: Callable[[], float]
     http: Any
     deadline_ms: float | None
-    on_settled: Callable[[SettledV2], Awaitable[None] | None]
-    on_hook_error: Callable[[BaseException, SettledV2], None]
+    on_settled: Callable[[SettledDecision], Awaitable[None] | None]
+    on_hook_error: Callable[[BaseException, SettledDecision], None]
 
 
-def default_ordered_adapters() -> tuple[AdapterV2, ...]:
+def default_ordered_adapters() -> tuple[DecisionAdapter, ...]:
     return tuple(http_adapter(DESCRIPTORS[provider]) for provider in ORDERED_HTTP_PROVIDERS)
 
 
-def bind_ordered_definition(definition: DefinitionV2 | OrderedDefinition, routing: RoutingPolicy) -> DefinitionV2:
+def bind_ordered_definition(
+    definition: ResolvedDefinition | OrderedDefinition, routing: RoutingPolicy
+) -> ResolvedDefinition:
     tiers = []
     for entry in definition.tiers:
         if isinstance(entry, Tier):
@@ -79,7 +80,7 @@ def bind_ordered_definition(definition: DefinitionV2 | OrderedDefinition, routin
                 question_types=[_QUESTION_TYPES[kind] for kind in capability.question_kinds],
             )
         )
-    return define_decision_v2(
+    return define_resolved_decision(
         contract=definition.contract,
         tiers=tiers,
         input=definition.input,
@@ -89,6 +90,12 @@ def bind_ordered_definition(definition: DefinitionV2 | OrderedDefinition, routin
     )
 
 
+def _context_error(value: object) -> DecisionError | None:
+    if value is not None and (not isinstance(value, Mapping) or not is_json_value(dict(value))):
+        return DecisionError("invalid_input", "routing_context must be a JSON object")
+    return None
+
+
 class UrimClient:
     def __init__(
         self,
@@ -96,21 +103,21 @@ class UrimClient:
         routing: RoutingPolicy | Mapping[str, Any],
         telemetry: DecisionTelemetry | None = None,
         credentials: Mapping[str, str] | None = None,
-        adapters: Sequence[AdapterV2] | None = None,
+        adapters: Sequence[DecisionAdapter] | None = None,
         env: Mapping[str, str] | None = None,
         registrations: Sequence[UrimRegistration] = (),
         **options: Unpack[_ClientOptions],
     ) -> None:
-        self._routing = RoutingPolicy.from_json(to_json(routing))
+        self._routing = RoutingPolicy._from_data(routing)
         self._telemetry = telemetry
         self._production = options.get("mode") == ClientMode.PROD.value
-        self._registered: dict[int, tuple[DefinitionV2 | OrderedDefinition, DefinitionV2]] = {}
+        self._registered: dict[int, tuple[ResolvedDefinition | OrderedDefinition, ResolvedDefinition]] = {}
         bound_registrations = []
         for registration in registrations:
             definition = self._bind(registration.definition)
             self._registered[id(registration.definition)] = (registration.definition, definition)
-            bound_registrations.append(RegistrationV2(definition, self._routing, registration.lock))
-        self._engine = ClientV2(
+            bound_registrations.append(PolicyBoundRegistration(definition, self._routing, registration.lock))
+        self._engine = PolicyClient(
             adapters=default_ordered_adapters() if adapters is None else adapters,
             env=env,
             credentials=credentials,
@@ -118,13 +125,13 @@ class UrimClient:
             **options,
         )
 
-    def _bind(self, definition: DefinitionV2 | OrderedDefinition) -> DefinitionV2:
+    def _bind(self, definition: ResolvedDefinition | OrderedDefinition) -> ResolvedDefinition:
         registered = self._registered.get(id(definition))
         if registered is not None:
             return registered[1]
         return bind_ordered_definition(definition, self._routing)
 
-    def emit(self, definition: DefinitionV2 | OrderedDefinition) -> EmittedV2:
+    def emit(self, definition: ResolvedDefinition | OrderedDefinition) -> EmittedExecution:
         if isinstance(definition, DecisionFlow):
             raise UrimError(ErrorCode.LOCK_VIOLATION.value, "flow execution locks are unavailable")
         return self._engine.emit(self._bind(definition), self._routing)
@@ -141,7 +148,7 @@ class UrimClient:
     @overload
     def explain(
         self,
-        definition: DefinitionV2 | OrderedDefinition,
+        definition: ResolvedDefinition | OrderedDefinition,
         input: Any,
         *,
         deadline_ms: float | _Absent | None = ABSENT,
@@ -149,16 +156,18 @@ class UrimClient:
     ) -> ExecutionPlan: ...
     def explain(
         self,
-        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        definition: ResolvedDefinition | OrderedDefinition | DecisionFlow[Any],
         input: Any,
         *,
         deadline_ms: float | _Absent | None = ABSENT,
         routing_context: Mapping[str, Any] | None = None,
     ) -> ExecutionPlan | FlowPlan:
+        if context_error := _context_error(routing_context):
+            return ExecutionPlanFailure(False, context_error)
         try:
             bound = self._bind_call(definition)
         except UrimError as error:
-            return ExecutionPlanFailureV2(False, ErrorV2(error.type, error.message))
+            return ExecutionPlanFailure(False, DecisionError(error.type, error.message))
         requirements = definition._required_native_confidence if isinstance(definition, DecisionFlow) else ()
         plan = self._engine.explain(
             bound,
@@ -193,7 +202,7 @@ class UrimClient:
     @overload
     async def decide(
         self,
-        definition: DefinitionV2 | OrderedDefinition,
+        definition: ResolvedDefinition | OrderedDefinition,
         input: Any,
         *,
         routing_context: Mapping[str, Any] | None = None,
@@ -202,7 +211,7 @@ class UrimClient:
     ) -> DecisionResult: ...
     async def decide(
         self,
-        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        definition: ResolvedDefinition | OrderedDefinition | DecisionFlow[Any],
         input: Any,
         *,
         routing_context: Mapping[str, Any] | None = None,
@@ -232,7 +241,7 @@ class UrimClient:
 
     async def _decide(
         self,
-        definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any],
+        definition: ResolvedDefinition | OrderedDefinition | DecisionFlow[Any],
         input: Any,
         *,
         routing_context: Mapping[str, Any] | None,
@@ -240,16 +249,12 @@ class UrimClient:
         deadline_ms: float | _Absent | None,
         observe: ObserveDecision | None = None,
     ) -> DecisionResult | FlowResult[Any]:
-        if routing_context is not None and (
-            not isinstance(routing_context, Mapping) or not json_v2(dict(routing_context))
-        ):
-            return self._engine._settle(
-                FailureV2(False, None, ErrorV2("invalid_input", "routing_context must be a JSON object"), ())
-            )
+        if context_error := _context_error(routing_context):
+            return self._engine._settle(DecisionFailure(False, None, context_error, ()))
         try:
             bound = self._bind_call(definition)
         except UrimError as error:
-            return self._engine._settle(FailureV2(False, None, ErrorV2(error.type, error.message), ()))
+            return self._engine._settle(DecisionFailure(False, None, DecisionError(error.type, error.message), ()))
         requirements = definition._required_native_confidence if isinstance(definition, DecisionFlow) else ()
         result = await self._engine._decide_and_settle(
             bound,
@@ -264,7 +269,7 @@ class UrimClient:
 
         return definition._resolve(result) if isinstance(definition, DecisionFlow) else result
 
-    def _bind_call(self, definition: DefinitionV2 | OrderedDefinition | DecisionFlow[Any]) -> DefinitionV2:
+    def _bind_call(self, definition: ResolvedDefinition | OrderedDefinition | DecisionFlow[Any]) -> ResolvedDefinition:
         if isinstance(definition, DecisionFlow):
             if self._production:
                 raise UrimError(

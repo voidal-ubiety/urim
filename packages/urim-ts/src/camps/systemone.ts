@@ -3,8 +3,7 @@
 import type { Definition, Question, Tier } from "../types.ts";
 import {
   argmax,
-  binaryConfidence,
-  binaryLabel,
+  binaryAnswer,
   isRecord,
   nonconformant,
   num,
@@ -13,7 +12,7 @@ import {
   type Decoded,
   type DecodeOptions,
   type RawAnswer,
-  vendorConfidence,
+  nativeAnswer,
 } from "./shared.ts";
 
 import { validateNativeAnswers } from "./validation.ts";
@@ -52,40 +51,16 @@ export const encode = (def: Definition, wireModel: string, state: unknown): unkn
 const decodeOne = (name: string, q: Question, a: unknown, sentinel: boolean): RawAnswer | undefined => {
   if (!isRecord(a)) return undefined;
   switch (q.type) {
-    case "noul": {
-      const p = num(a["noul"]);
-      if (p === null) return undefined;
-      return {
-        name,
-        label: binaryLabel(p),
-        confidence: binaryConfidence(p),
-        nativeValue: p,
-        nativeConfidence: null,
-        confidenceSource: "urim_derived",
-      };
-    }
+    case "noul":
+      return binaryAnswer(name, a["noul"]);
     case "choice":
-      return {
-        name,
-        label: a["choice"],
-        confidence: vendorConfidence(a, sentinel),
-        nativeValue: a["choice"],
-        nativeConfidence: a["confidence"],
-        confidenceSource: "native",
-      };
+      return nativeAnswer(name, a, a["choice"], a["choice"], sentinel);
     case "score": {
       const labels = scoreLabels(q);
       const probs = isRecord(a["probabilities"]) ? a["probabilities"] : {};
       const ps = labels.map((_, i) => num(probs[String(i)]) ?? -1);
       const label = ps.every((p) => p < 0) ? undefined : labels[argmax(ps)];
-      return {
-        name,
-        label,
-        confidence: vendorConfidence(a, sentinel),
-        nativeValue: a["score"],
-        nativeConfidence: a["confidence"],
-        confidenceSource: "native",
-      };
+      return nativeAnswer(name, a, label, a["score"], sentinel);
     }
   }
 };

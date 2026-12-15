@@ -4,7 +4,7 @@ V1 `Budget { maxCost, currency }` remains a **per-attempt estimated cap**, appli
 `failover.on` includes `budget`. Two estimates of 0.06 can both run under a 0.10 V1 cap. Existing
 V1 explain, numeric fields and envelopes keep their behavior; this is not a total-billing ceiling.
 
-The explicit [V2 development client](DECISIONS.md#explicit-development-client-and-quality-fallback) adds
+The explicit [Policy-based development client](DECISIONS.md#explicit-development-client-and-quality-fallback) adds
 optional `RoutingPolicy.cost` and per-target `timeoutMs`:
 
 ```ts
@@ -25,11 +25,11 @@ const policy = {
     prices: datedPriceTable,
   },
 };
-const plan = clientV2.explain(decisionV2, inputValue, policy, { deadlineMs: 1500 });
-const result = await clientV2.decide(decisionV2, inputValue, policy, { deadlineMs: 1500 });
+const plan = policyClient.explain(resolvedDecision, inputValue, policy, { deadlineMs: 1500 });
+const result = await policyClient.decide(resolvedDecision, inputValue, policy, { deadlineMs: 1500 });
 ```
 
-Python uses `CostPolicyV2(mode, max_cost, currency, prices=None)`, `RoutingTarget(..., timeout_ms=...)`,
+Python uses `CostPolicy(mode, max_cost, currency, prices=None)`, `RoutingTarget(..., timeout_ms=...)`,
 `RoutingPolicy(..., cost=...)` and `client.explain(...)`. Use the existing `PriceTable` or
 `parse_price_table`; optional row `source` survives in both ports. Policy/prices are snapshotted before
 callbacks; schema/preparation runs once per decide or explain operation. Separate operations each
@@ -61,7 +61,7 @@ are not bounded by that calculation; an output-only rate cannot establish a pre-
 identity/date/URL and optional row source are caller configuration, not freshness/truth attestations.
 There is no price lookup, currency conversion or implicit minor-unit scaling.
 
-Limits/prices use their canonical decimal representation. V2 monetary trace values (`estimate`,
+Limits/prices use their canonical decimal representation. Monetary trace values (`estimate`,
 `limit`, `reservedBefore`, `reservedAfter`) are exact nonnegative decimal **strings in major currency
 units**, with no exponent or redundant zeroes. This preserves boundaries such as 0.1 + 0.2 = 0.3
 without widening the cap with a floating-point tolerance. Known zero is `"0"`; unknown is null.
@@ -74,11 +74,11 @@ without I/O. Cancellation stops advancement. Total deadline/cancellation are als
 entry before reservation; a delayed start after observed expiry cannot acquire fresh time. Local
 abort cannot prove already-started remote work stopped. Client defaults/per-call disable remain.
 
-Optional `AttemptV2.cost` records estimate/source/table, mode/currency/limit, known reservations,
+Optional `DecisionAttempt.cost` records estimate/source/table, mode/currency/limit, known reservations,
 unpriced-start counts and `billing: "unknown" | "not_dispatched"`. Optional `timing` records allocation,
 measured remaining total/effective timeout in milliseconds, timeout origin (`attempt`, `total`,
 `transport` or null) and adapter-start observation. The reader validates shape, units and arithmetic/
-chain consistency, not truthful prices or upstream history. Older V2 frames remain readable.
+chain consistency, not truthful prices or upstream history. Older ordered frames remain readable.
 
 Explain shares compilation, estimation and admission calculations. With static tier order,
 `all_reached_attempts_fall_back` assumes earlier eligible calls run before later admissions.
@@ -92,7 +92,7 @@ Explain performs no I/O. Responses, elapsed time, account access, credential rea
 dispatch remain unknown until execution. A target timeout is configuration. Execution measures
 the time remaining at each attempt.
 
-V2 SDK production admission requires [registered execution locks](IDENTITY.md) covering cost/time
+Production admission requires [registered execution locks](IDENTITY.md) covering cost/time
 configuration and named behavior revisions. A per-call deadline may only narrow its pinned default. Independent complete wire
 conformance and authorized live verification remain separate. No automatic retries, paid experiments,
 calibration, private DB/cache dependency, cross-call accounting or release occurs here.

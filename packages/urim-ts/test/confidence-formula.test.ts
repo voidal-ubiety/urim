@@ -17,7 +17,7 @@ const reply = (body: unknown) => ({
   latencyMs: 1,
 });
 const golden = JSON.parse(
-  readFileSync(new URL("./golden/envelope.v1.example.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./golden/envelope.example.json", import.meta.url), "utf8"),
 ) as Record<string, any>;
 
 test("definition confidence names the formula per question type (not top_probability)", () => {

@@ -1,6 +1,38 @@
 # Compare decision targets
 
-The SDK source includes `urim eval compare`. Use a build that lists it in `urim --help`. For flag descriptions, run `urim help eval compare`. The [CLI manual](urim-ts/CLI.md) covers both Node and Python.
+Use an alpha.2 source build that lists `eval compare` in `urim --help`. The published alpha.1 packages lack this command. The [CLI manual](urim-ts/CLI.md) covers both Node and Python.
+
+## Replay a support ticket
+
+Copy the files from [the recorded example](conformance/recorded) into a project with the source build installed. Run either pair of commands from the directory containing `cases.jsonl`. The example uses recorded responses and needs no credentials.
+
+**Node**
+
+```sh
+node_modules/.bin/urim eval compare --decision decision.mjs --cases cases.jsonl \
+  --recordings replies.jsonl --action urgent --out report.jsonl --markdown report.md
+node_modules/.bin/urim eval inspect --report report.jsonl --case c01
+```
+
+**Python**
+
+```sh
+python -m urim eval compare --decision decision.py --cases cases.jsonl \
+  --recordings replies.jsonl --action urgent --out report.jsonl --markdown report.md
+python -m urim eval inspect --report report.jsonl --case c01
+```
+
+The first case expects the Billing queue and a `no` answer to the urgency question.
+
+```json
+{"caseId":"c01","input":{"text":"I was charged twice."},"expected":{"team":"billing","urgent":false}}
+```
+
+For a `Noul`, JSON `false` and `true` grade as `"no"` and `"yes"`. Both string labels still work. `Choice` and `Score` take the authored option or level ID as a string. Omit a question from `expected` to leave it ungraded.
+
+The report shows two matches among three comparable answers. The third case deliberately disagrees with the label. The fourth simulates HTTP 401 and has no answer to grade.
+
+## Compare your own models
 
 Export your ordinary `decision` and declarative `routing` policy from a trusted local application module. Use an `.mts` file on Node or a `.py` file in Python. Each declared target needs its existing reviewed capability profile. The comparison executes your module locally, reuses its input schema and questions, and tries each target independently without fallback. Production mode requires a registered lock and does not borrow the app's production registration.
 

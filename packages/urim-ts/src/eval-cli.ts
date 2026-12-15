@@ -5,26 +5,30 @@ import {
   actionGrader,
   analyzeActions,
   datasetComparison,
+  groupTrials,
   inspectCommand,
   latencySummary,
   mistakeRules,
   optionIds,
 } from "./eval-analysis.ts";
 import { isRecord } from "./camps/shared.ts";
+import { validateOutputs } from "./cli-files.ts";
 import type { CliIo } from "./cli.ts";
-import { addDecimalV2, decimalV2 } from "./cost.ts";
-import { defineOrderedDecision, type DefinitionV2 } from "./decision-definition.ts";
+import { addDecimal, decimal } from "./cost.ts";
+import { defineOrderedDecision, type ResolvedDefinition } from "./decision-definition.ts";
 import type { DecisionResult } from "./decision-types.ts";
-import { writeMarkdown } from "./eval-report.ts";
+import { renderMarkdown } from "./eval-report.ts";
 import { UrimError } from "./errors.ts";
-import { jsonV2 } from "./envelope-reader.ts";
-import type { AdapterV2 } from "./execution.ts";
+import { isCount, isJsonValue } from "./validation.ts";
+import type { DecisionAdapter } from "./execution.ts";
 import { bindOrderedDefinition, defaultOrderedAdapters, UrimClient } from "./ordered-client.ts";
 import { nativeQuestionKind } from "./request.ts";
-import { readAnswer, type Question } from "./question.ts";
+import { checkedAnswer, type Question } from "./question.ts";
+import { recordedTransport } from "./recorded-transport.ts";
 import { RoutingPolicy } from "./routing-policy.ts";
 import type { RoutingTarget } from "./routing.ts";
 import type { Usage } from "./types.ts";
+import { QuestionKind } from "./vocabulary.ts";
 
 type Labels = Record<string, string>;
 type Case = {
@@ -44,7 +48,7 @@ type Model = {
 };
 type UsageCounts = Pick<Usage, "inputTokens" | "outputTokens">;
 type TrialKey = [string, number];
-type Scoped = { target: RoutingTarget; decision: DefinitionV2 };
+type Scoped = { target: RoutingTarget; decision: ResolvedDefinition };
 type TrialStatus = "answered" | "error" | "skipped" | "missing_recording" | "missing_credentials";
 
 export const evalUsage =
@@ -100,15 +104,7 @@ function flags(args: readonly string[]) {
   const markdown = flags.get("--markdown"),
     mistakes = flags.get("--mistakes"),
     actionMap = flags.get("--action-map");
-  const outputs = [out, markdown].flatMap((path) => (path === undefined ? [] : [resolve(path)]));
-  if (
-    new Set(outputs).size !== outputs.length ||
-    [decision, cases, recordings, mistakes, actionMap].some(
-      (path) => path !== undefined && outputs.includes(resolve(path)),
-    )
-  ) {
-    throw new Error("output must differ from inputs");
-  }
+  validateOutputs(out, [decision, cases, recordings, mistakes, actionMap], markdown);
   return {
     decision,
     cases,
@@ -127,43 +123,54 @@ function flags(args: readonly string[]) {
   };
 }
 
-function jsonl(text: string, kind: string) {
-  return text.split(/\r?\n/).flatMap((line, index) => {
-    if (!line.trim()) return [];
-    let row: unknown;
-    try {
-      row = JSON.parse(line);
-    } catch {
-      throw new Error(`${kind} line ${index + 1}: invalid JSON`);
-    }
-    if (!isRecord(row) || !jsonV2(row))
-      throw new Error(`${kind} line ${index + 1}: expected a JSON object`);
-    return [row];
-  });
+function parseLine(line: string, kind: string, number: number) {
+  let row: unknown;
+  try {
+    row = JSON.parse(line);
+  } catch {
+    throw new Error(`${kind} line ${number}: invalid JSON`);
+  }
+  if (!isRecord(row) || !isJsonValue(row))
+    throw new Error(`${kind} line ${number}: expected a JSON object`);
+  return row;
 }
 
-function caseRows(text: string, questions: readonly Question[]): Case[] {
-  const cases = jsonl(text, "cases");
-  const ids = new Set<string>();
-  return cases.map(({ caseId, input, expected = null }) => {
-    if (typeof caseId !== "string" || !caseId.trim() || ids.has(caseId) || input === undefined) {
+function jsonl(text: string, kind: string) {
+  return text.split(/\r?\n/).flatMap((line, i) => line.trim() ? [parseLine(line, kind, i + 1)] : []);
+}
+
+export function caseRows(text: string, questions: readonly Question[]): Case[] {
+  const labels = new Map(questions.map((question) => [
+    question.id,
+    { kind: question.kind, ids: new Set(optionIds(question)) },
+  ] as const));
+  const caseIds = new Set<string>();
+
+  function expectedLabels(caseId: string, value: unknown): Labels | null {
+    if (value === null) return null;
+    const invalid = `case ${caseId}: expected labels must use authored question and option IDs`;
+    const entries = isRecord(value) ? Object.entries(value) : [];
+    if (!entries.length) throw new Error(invalid);
+
+    return Object.fromEntries(entries.map(([id, label]) => {
+      const question = labels.get(id);
+      if (question?.kind === QuestionKind.Noul && typeof label === "boolean") {
+        return [id, label ? "yes" : "no"];
+      }
+      if (typeof label !== "string" || !question?.ids.has(label)) throw new Error(invalid);
+      return [id, label];
+    }));
+  }
+
+  return jsonl(text, "cases").map(({ caseId, input, expected = null }) => {
+    if (typeof caseId !== "string" || !caseId.trim() || caseIds.has(caseId) || input === undefined) {
       throw new Error("each case needs a unique caseId and input");
     }
-    if (
-      expected !== null &&
-      (!isRecord(expected) ||
-        Object.keys(expected).length === 0 ||
-        Object.entries(expected).some(([id, label]) => {
-          const question = questions.find((question) => question.id === id);
-          return !question || typeof label !== "string" || !optionIds(question).includes(label);
-        }))
-    )
-      throw new Error(`case ${caseId}: expected labels must use authored question and option IDs`);
-    ids.add(caseId);
+    caseIds.add(caseId);
     return {
       caseId,
       input,
-      expected: expected as Labels | null,
+      expected: expectedLabels(caseId, expected),
     };
   });
 }
@@ -208,17 +215,18 @@ function recordingsByKey(text: string): Map<string, Recording> {
   return recordings;
 }
 
-function comparisonAdapters(value: unknown): readonly AdapterV2[] {
+function comparisonAdapters(value: unknown): readonly DecisionAdapter[] {
   if (value == null) return defaultOrderedAdapters();
-  if (!Array.isArray(value) || value.some((adapter) =>
-    !isRecord(adapter) || typeof adapter.provider !== "string" || !adapter.provider ||
-    typeof adapter.sendCompiled !== "function"
-  )) throw new Error("adapters must be an array of SDK adapters");
-  return [...value as AdapterV2[], ...defaultOrderedAdapters()];
+  const isAdapter = (adapter: unknown): adapter is DecisionAdapter =>
+    isRecord(adapter) && typeof adapter.provider === "string" && adapter.provider.length > 0 &&
+    typeof adapter.sendCompiled === "function";
+  if (!Array.isArray(value) || !value.every(isAdapter))
+    throw new Error("adapters must be an array of SDK adapters");
+  return [...value, ...defaultOrderedAdapters()];
 }
 
 function scopedTargets(
-  decision: DefinitionV2,
+  decision: ResolvedDefinition,
   routing: RoutingPolicy,
   selection: string,
 ): Scoped[] {
@@ -250,7 +258,6 @@ function requestCost(
   prices: RoutingPolicy["cost"],
   tierId: string,
   usage: UsageCounts,
-  sent: boolean,
 ) {
   const table = prices?.prices;
   const rate = table && Object.hasOwn(table.entries, tierId) ? table.entries[tierId] : undefined;
@@ -276,12 +283,11 @@ function requestCost(
     source: null,
     reason,
   });
-  if (!sent) return unknown("not_sent");
   if (!rate) return unknown("missing_price");
   if (rate.perCall !== undefined)
     return {
       ...base,
-      amount: decimalV2(rate.perCall),
+      amount: decimal(rate.perCall),
       source: "estimated_per_call",
       reason: null,
     };
@@ -298,7 +304,7 @@ function requestCost(
   return Number.isFinite(amount)
     ? {
         ...base,
-        amount: decimalV2(amount),
+        amount: decimal(amount),
         source: "estimated_from_usage",
         reason: null,
       }
@@ -309,7 +315,7 @@ async function trial(
   { target, decision }: Scoped,
   policy: RoutingPolicy,
   mode: "dev" | "prod",
-  adapters: readonly AdapterV2[],
+  adapters: readonly DecisionAdapter[],
   test: Case,
   repeat: number,
   live: boolean,
@@ -319,16 +325,8 @@ async function trial(
 
   let transportCalls = 0;
   let elapsedMs: number | null = recording?.elapsedMs ?? null;
-  const fetchTrial: typeof fetch = async (url, init) => {
-    if (!live && recording === undefined) throw new Error("missing recording reached transport");
+  const liveTransport: typeof fetch = async (url, init) => {
     transportCalls++;
-    if (recording !== undefined) {
-      const body = bodylessStatus(recording.status) ? null : JSON.stringify(recording.body);
-      return new Response(body, {
-        status: recording.status,
-        headers: { "content-type": "application/json" },
-      });
-    }
     const started = performance.now();
     const response = await globalThis.fetch(url, init);
     const complete = () => {
@@ -366,7 +364,15 @@ async function trial(
         },
         skipUnsupported: true,
       },
-      fetch: fetchTrial,
+      fetch: live
+        ? liveTransport
+        : recordedTransport(
+            recording && new Response(bodylessStatus(recording.status) ? null : JSON.stringify(recording.body), {
+              status: recording.status,
+              headers: { "content-type": "application/json" },
+            }),
+            () => transportCalls++,
+          ),
       ...(live ? {} : { env: {}, credentials: { [capability!.provider]: "offline-replay" } }),
     });
 
@@ -387,10 +393,10 @@ async function trial(
     };
   }
 
-  const outcomes = result?.envelope?.outcomes ?? [];
+  const outcomes = new Map(result?.envelope?.outcomes.map(outcome => [outcome.id, outcome]));
   const questions = decision.questions.map((question) => {
-    const outcome = outcomes.find((outcome) => outcome.id === question.id);
-    const checked = result === undefined ? undefined : readAnswer(result, question);
+    const outcome = outcomes.get(question.id);
+    const checked = result?.ok ? checkedAnswer(outcome, question) : undefined;
     const answer =
       outcome?.status === "answered" || outcome?.status === "abstained" ? outcome.answer : null;
     const selected = checked?.selectedOptionId ?? null;
@@ -484,7 +490,7 @@ async function trial(
         : {
             model,
             usage,
-            cost: requestCost(policy.cost, tierId, usage, true),
+            cost: requestCost(policy.cost, tierId, usage),
             timing: {
               elapsedMs,
               source:
@@ -502,19 +508,26 @@ export type Trial = Awaited<ReturnType<typeof trial>>;
 
 const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
 
-function summarizeTarget(
+export function summarizeTarget(
   { target }: Scoped,
-  rows: readonly Trial[],
+  own: readonly Trial[],
   cases: readonly Case[],
   repeats: number,
 ) {
-  const own = rows.filter((row) => row.target === target.tierId);
+  const byCase = new Map<string, Trial[]>();
+  for (const row of own) {
+    if (!row.complete) continue;
+    const group = byCase.get(row.caseId);
+    if (group) group.push(row);
+    else byCase.set(row.caseId, [row]);
+  }
+
   const count = (status: TrialStatus) => own.filter((row) => row.status === status).length;
   const answered = count("answered");
   const labeledComparable = own.filter((row) => row.match !== null).length;
   const exactMatches = own.filter((row) => row.match === true).length;
   const complete = cases
-    .map((test) => own.filter((row) => row.caseId === test.caseId && row.complete))
+    .map((test) => byCase.get(test.caseId) ?? [])
     .filter((group) => group.length === repeats);
   const variedCases = complete
     .filter((group) => new Set(group.map((row) => JSON.stringify(row.observed))).size > 1)
@@ -568,7 +581,7 @@ function summarizeCost(rows: readonly Trial[]) {
     if (amount === null || currency === null) unknownRequests++;
     else {
       knownRequests++;
-      totals.set(currency, addDecimalV2(totals.get(currency) ?? "0", amount));
+      totals.set(currency, addDecimal(totals.get(currency) ?? "0", amount));
     }
   }
   return {
@@ -578,9 +591,9 @@ function summarizeCost(rows: readonly Trial[]) {
   };
 }
 
-function summarizePair(left: string, right: string, rows: readonly Trial[]) {
-  const leftRows = rows.filter((row) => row.target === left),
-    rightRows = rows.filter((row) => row.target === right);
+function summarizePair(left: string, right: string, byTarget: ReadonlyMap<string, Trial[]>) {
+  const leftRows = byTarget.get(left)!;
+  const rightRows = byTarget.get(right)!;
   const disagreementKeys: TrialKey[] = [],
     excludedKeys: TrialKey[] = [],
     agreedWrongKeys: TrialKey[] = [];
@@ -590,6 +603,8 @@ function summarizePair(left: string, right: string, rows: readonly Trial[]) {
     agreedAndBothCorrect = 0;
   for (const [index, a] of leftRows.entries()) {
     const b = rightRows[index]!;
+    if (!b || a.caseId !== b.caseId || a.repeat !== b.repeat)
+      throw new Error("comparison trials are out of order");
     const key: TrialKey = [a.caseId, a.repeat];
     if (!a.complete || !b.complete) {
       excludedKeys.push(key);
@@ -700,17 +715,11 @@ export async function compareProviders(args: readonly string[], io: CliIo): Prom
     }
   }
   const replayWallMs = options.live ? null : Math.round(performance.now() - replayStarted);
-  const actions = analyzeActions(
-    rows,
-    plan.targets.map((target) => target.id),
-    baseline.target.tierId,
-    question.id,
-    grader,
-    rules,
-  );
+  const byTarget = groupTrials(plan.targets.map(target => target.id), rows);
+  const actions = analyzeActions(byTarget, baseline.target.tierId, question.id, grader, rules);
   const summaries = targets.map((target) => ({
-    ...summarizeTarget(target, rows, cases, options.repeats),
-    latency: latencySummary(rows.filter((row) => row.target === target.target.tierId)),
+    ...summarizeTarget(target, byTarget.get(target.target.tierId)!, cases, options.repeats),
+    latency: latencySummary(byTarget.get(target.target.tierId)!),
   }));
   const summary = {
     type: "summary",
@@ -728,20 +737,34 @@ export async function compareProviders(args: readonly string[], io: CliIo): Prom
     latency: latencySummary(rows),
     targets: summaries,
     pairs: plan.targets.flatMap(({ id }, index) =>
-      plan.targets.slice(index + 1).map((other) => summarizePair(id, other.id, rows)),
+      plan.targets.slice(index + 1).map((other) => summarizePair(id, other.id, byTarget)),
     ),
   };
-  await io.writeText(
-    options.out,
-    [plan, ...rows, summary].map((row) => JSON.stringify(row)).join("\n") + "\n",
-  );
+  const files = new Map<string, Iterable<string>>();
   if (options.markdown !== undefined) {
-    const configured = routing.targets.map((target) => ({
-      provider: target.capability?.provider,
-      tierId: target.tierId,
-    }));
-    await writeMarkdown(io, options.markdown, options.out, plan.mode, rows, summary, configured);
+    const rendered = renderMarkdown(
+      options.markdown,
+      options.out,
+      plan.mode,
+      rows,
+      summary,
+      routing.targets.map((target) => ({
+        provider: target.capability?.provider,
+        tierId: target.tierId,
+      })),
+    );
+    for (const [name, text] of rendered) files.set(name, [text]);
   }
+
+  function* jsonLines() {
+    yield JSON.stringify(plan) + "\n";
+    for (const row of rows) yield JSON.stringify(row) + "\n";
+    yield JSON.stringify(summary) + "\n";
+  }
+
+  files.set(options.out, jsonLines());
+  await io.publish(files);
+
   for (const target of summary.targets) {
     const returned = target.returnedModels
       .map((model) => `${model.id ?? "unknown"} (${model.trials})`)
@@ -806,11 +829,44 @@ export async function inspectEvaluation(args: readonly string[], io: CliIo): Pro
   const report = first === "--report" ? a : second === "--report" ? b : undefined;
   const id = first === "--case" ? a : second === "--case" ? b : undefined;
   if (args.length !== 4 || !report || !id) throw new Error("expected --report and --case");
-  const rows = jsonl(await io.readText(report), "report");
-  const plan = rows.find((row) => row.type === "plan");
-  const saved = rows.filter((row) => row.type === "trial" && row.caseId === id);
-  if (plan === undefined || !saved.length)
-    throw new Error("case not present in a saved evaluation");
+
+  const lines = io.readLines ? io.readLines(report) : (await io.readText(report)).split("\n");
+  const invalid = "expected one complete comparison with a plan, its trials and a final summary";
+  const saved: Record<string, unknown>[] = [];
+  let plan: Record<string, unknown> | undefined;
+  let trials = 0;
+  let complete = false;
+  let number = 0;
+
+  for await (const line of lines) {
+    number++;
+    if (!line.trim()) continue;
+    const row = parseLine(line, "report", number);
+    if (complete) throw new Error(invalid);
+
+    if (!plan) {
+      if (
+        row.type !== "plan" ||
+        (row.mode !== "live" && row.mode !== "replay") ||
+        !isRecord(row.evidence) ||
+        !isCount(row.planned)
+      ) {
+        throw new Error(invalid);
+      }
+      plan = row;
+    } else if (row.type === "trial" && typeof row.caseId === "string" && row.caseId.trim()) {
+      trials++;
+      if (row.caseId === id) saved.push(row);
+    } else if (row.type === "summary" && row.planned === trials && plan.planned === trials) {
+      complete = true;
+    } else {
+      throw new Error(invalid);
+    }
+  }
+
+  if (!complete || !plan) throw new Error(invalid);
+  if (!saved.length) throw new Error("case not present in a saved evaluation");
+
   io.out(
     JSON.stringify({
       type: "saved_case",

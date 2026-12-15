@@ -1,4 +1,4 @@
-"""Independent accepted native/result cases through the V2 public response boundary."""
+"""Independent accepted native/result cases through the ordered public response boundary."""
 
 import copy
 import json
@@ -8,16 +8,16 @@ from pathlib import Path
 import pytest
 from conftest import JEV, OPENAI, TRIAGE, TS
 
-from urim import build_result_v2, decode_reply_v2, read_decision_envelope, read_envelope
+from urim import build_decision_result, decode_decision_reply, read_decision_envelope, read_envelope
 from urim.boundary import from_json, to_json
-from urim.decision_types import AnsweredV2, DecisionEnvelope, RequestV2
+from urim.decision_types import AnsweredQuestion, DecisionEnvelope, DecisionRequest
 from urim.types import Attempt, WireReply
 
 CASES = json.loads((Path(__file__).resolve().parents[2] / "contracts/poc-1/cases.json").read_text())["cases"]
 
 
 def reply(body):
-    return WireReply(200, {"x-request-id": "req_v2"}, body, 1)
+    return WireReply(200, {"x-request-id": "decision_request"}, body, 1)
 
 
 def parts(t):
@@ -38,11 +38,11 @@ def test_portable_case(v):
         with pytest.raises(ValueError):
             json.loads(v["nativeReply"]["bodyText"], parse_constant=lambda s: (_ for _ in ()).throw(ValueError(s)))
         return
-    request = from_json(RequestV2, v["request"])
+    request = from_json(DecisionRequest, v["request"])
     tier = JEV if v["request"]["family"] == "systemone" else OPENAI
     body = v.get("nativeReply", {}).get("body", {})
     before = copy.deepcopy(body)
-    decoded = decode_reply_v2(
+    decoded = decode_decision_reply(
         request,
         tier,
         reply(body),
@@ -51,13 +51,13 @@ def test_portable_case(v):
     )
     if v["expected"]["kind"] == "error":
         assert not decoded.ok and decoded.error.type == v["expected"]["type"]
-        assert build_result_v2(decoded=decoded, **parts(tier)).envelope is None
+        assert build_decision_result(decoded=decoded, **parts(tier)).envelope is None
         return
     assert to_json(decoded.projection) == v["expected"]["projection"]
     assert decoded.ok == (v["expected"]["projection"]["acceptance"]["status"] != "rejected")
     if not decoded.ok:
         assert decoded.error.type == "acceptance_failed"
-    result = build_result_v2(decoded=decoded, **parts(tier))
+    result = build_decision_result(decoded=decoded, **parts(tier))
     assert result.ok == decoded.ok and result.envelope is not None
     wire = to_json(result.envelope)
     assert wire["envelope"] == "urim/2" and read_decision_envelope(wire)[0]
@@ -65,7 +65,7 @@ def test_portable_case(v):
     restored = from_json(DecisionEnvelope, wire)
     assert to_json(restored) == wire
     if restored.outcomes[0].status == "answered":
-        assert isinstance(restored.outcomes[0], AnsweredV2)
+        assert isinstance(restored.outcomes[0], AnsweredQuestion)
         assert (
             restored.outcomes[0].answer.native_value
             == v["expected"]["projection"]["outcomes"][0]["answer"]["nativeValue"]
@@ -79,18 +79,16 @@ def test_portable_case(v):
 
 def seed_result(raw=False):
     v = next(v for v in CASES if v["id"] == "ordinal_expectation")
-    request = replace(from_json(RequestV2, v["request"]), capture_raw=raw)
-    decoded = decode_reply_v2(request, JEV, reply(v["nativeReply"]["body"]))
-    return build_result_v2(decoded=decoded, **parts(JEV))
+    request = replace(from_json(DecisionRequest, v["request"]), capture_raw=raw)
+    decoded = decode_decision_reply(request, JEV, reply(v["nativeReply"]["body"]))
+    return build_decision_result(decoded=decoded, **parts(JEV))
 
 
 def test_canonical_decision_envelope_reader_and_legacy_readers_preserve_formats():
-    import urim
     from urim import DecisionEnvelope
 
     result = seed_result()
     frame = to_json(result.envelope)
-    assert not hasattr(urim, "EnvelopeV2")
     assert read_decision_envelope.__name__ == "read_decision_envelope"
     assert type(result.envelope) is DecisionEnvelope
     assert DecisionEnvelope.__name__ == "DecisionEnvelope"
@@ -100,7 +98,7 @@ def test_canonical_decision_envelope_reader_and_legacy_readers_preserve_formats(
     assert type(restored) is DecisionEnvelope
     assert to_json(restored) == frame
     assert not read_envelope(frame)[0]
-    legacy = json.loads((TS / "test/golden/envelope.v1.example.json").read_text())
+    legacy = json.loads((TS / "test/golden/envelope.example.json").read_text())
     assert read_envelope(legacy)[0] and not read_decision_envelope(legacy)[0]
     for invalid in (
         None,
@@ -128,7 +126,7 @@ def test_reader_rejects_corrupt_fields():
         node[path[-1]] = value
         assert not read_decision_envelope(v)[0]
     assert read_decision_envelope({**base, "future": {"enabled": True}})[0]
-    old = json.loads((TS / "test/golden/envelope.v1.example.json").read_text())
+    old = json.loads((TS / "test/golden/envelope.example.json").read_text())
     assert read_envelope(old)[0] and not read_decision_envelope(old)[0]
 
 
@@ -138,22 +136,24 @@ def test_raw_capture_parity_and_json_cycle():
     body = copy.deepcopy(v["nativeReply"]["body"])
     body["self"] = body
     for raw in (True, False):
-        request = replace(from_json(RequestV2, v["request"]), capture_raw=raw)
-        result = decode_reply_v2(request, JEV, reply(body))
+        request = replace(from_json(DecisionRequest, v["request"]), capture_raw=raw)
+        result = decode_decision_reply(request, JEV, reply(body))
         assert not result.ok and result.error.type == "nonconformant_response"
 
 
 def test_all_abstained_and_http_retry_units():
     v = next(v for v in CASES if v["id"] == "ordinal_expectation")
     for mode in ("strict", "partial"):
-        request = replace(from_json(RequestV2, v["request"]), acceptance=mode)
-        decoded = decode_reply_v2(
+        request = replace(from_json(DecisionRequest, v["request"]), acceptance=mode)
+        decoded = decode_decision_reply(
             request, JEV, reply(v["nativeReply"]["body"]), policy_rejected_ids=[q.id for q in request.questions]
         )
         assert not decoded.ok and decoded.projection.acceptance.status == "rejected"
         assert all(o.status == "abstained" for o in decoded.projection.outcomes)
-    request = replace(from_json(RequestV2, v["request"]), family="decisions")
-    decoded = decode_reply_v2(request, OPENAI, WireReply(429, {"retry-after": "2", "x-request-id": "limit_req"}, {}, 1))
+    request = replace(from_json(DecisionRequest, v["request"]), family="decisions")
+    decoded = decode_decision_reply(
+        request, OPENAI, WireReply(429, {"retry-after": "2", "x-request-id": "limit_req"}, {}, 1)
+    )
     assert (
         not decoded.ok
         and decoded.error.type == "rate_limited"
@@ -165,19 +165,19 @@ def test_all_abstained_and_http_retry_units():
 def test_metadata_policy_and_depth_failures():
     v = next(v for v in CASES if v["id"] == "ordinal_expectation")
     for raw in (False, True):
-        request = replace(from_json(RequestV2, v["request"]), capture_raw=raw)
+        request = replace(from_json(DecisionRequest, v["request"]), capture_raw=raw)
         for n in (-1, 1.5, True):
             body = copy.deepcopy(v["nativeReply"]["body"])
             body["usage"]["input_tokens"] = n
-            d = decode_reply_v2(request, JEV, reply(body))
+            d = decode_decision_reply(request, JEV, reply(body))
             assert not d.ok and d.error.type == "nonconformant_response"
         deep = {}
         for _ in range(70):
             deep = {"child": deep}
         body = copy.deepcopy(v["nativeReply"]["body"])
         body["extra"] = deep
-        assert not decode_reply_v2(request, JEV, reply(body)).ok
-        bad = decode_reply_v2(request, JEV, reply(v["nativeReply"]["body"]), policy_rejected_ids=["unknown"])
+        assert not decode_decision_reply(request, JEV, reply(body)).ok
+        bad = decode_decision_reply(request, JEV, reply(v["nativeReply"]["body"]), policy_rejected_ids=["unknown"])
         assert not bad.ok and bad.error.type == "invalid_definition"
 
 
@@ -193,10 +193,10 @@ def test_nested_variants_are_typed_and_frozen():
 
 def test_builder_rejects_missing_fallback_history():
     v = next(v for v in CASES if v["id"] == "ordinal_expectation")
-    decoded = decode_reply_v2(from_json(RequestV2, v["request"]), JEV, reply(v["nativeReply"]["body"]))
+    decoded = decode_decision_reply(from_json(DecisionRequest, v["request"]), JEV, reply(v["nativeReply"]["body"]))
     p = parts(JEV)
     p["d"] = replace(TRIAGE, tiers=(OPENAI, JEV))
-    result = build_result_v2(decoded=decoded, **p)
+    result = build_decision_result(decoded=decoded, **p)
     assert not result.ok and result.error.type == "invalid_input"
 
 
@@ -235,3 +235,17 @@ def test_enums_never_coerce_arrays():
             node = node[k]
         node[path[-1]] = value
         assert not read_decision_envelope(v)[0]
+
+
+def test_partial_acceptance_cannot_be_relabeled_as_strict():
+    partial = next(v for v in CASES if v["id"] == "partial_refusal")
+    request = from_json(DecisionRequest, partial["request"])
+    decoded = decode_decision_reply(request, OPENAI, reply(partial["nativeReply"]["body"]))
+    result = build_decision_result(decoded=decoded, **parts(OPENAI))
+    assert result.ok and result.envelope.acceptance.status == "partial"
+
+    frame = to_json(result.envelope)
+    frame["acceptance"]["mode"] = "strict"
+    assert not read_decision_envelope(frame)[0]
+    with pytest.raises(ValueError, match="strict"):
+        replace(result.envelope.acceptance, mode="strict")

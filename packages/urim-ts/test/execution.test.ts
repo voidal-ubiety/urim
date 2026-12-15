@@ -36,7 +36,7 @@ const profile = (t: typeof JEV) => ({
   sources: ["https://example.invalid/synthetic"],
 });
 function setup() {
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     contract: "quality@1.0.0",
     tiers: [JEV, OPENAI],
     input,
@@ -92,11 +92,11 @@ function setup() {
   };
 }
 test("quality client is explicitly exported", () => {
-  assert.equal(typeof (urim as any).createClientV2, "function");
+  assert.equal(typeof (urim as any).createPolicyClient, "function");
 });
-test("low named metric advances inside the real V2 attempt loop", async () => {
+test("low named metric advances inside the real ordered attempt loop", async () => {
   const { def, policy, calls, adapter } = setup();
-  const r = await (urim as any).createClientV2({ adapters: [adapter] }).decide(def, {}, policy);
+  const r = await (urim as any).createPolicyClient({ adapters: [adapter] }).decide(def, {}, policy);
   assert.equal(r.ok, true);
   assert.equal(calls.length, 2);
   assert.deepEqual(
@@ -110,7 +110,7 @@ test("low named metric advances inside the real V2 attempt loop", async () => {
 });
 export { setup, profile, input, questions };
 const client = (s: ReturnType<typeof setup>, extra: any = {}) =>
-  urim.createClientV2({ adapters: [s.adapter], ...extra });
+  urim.createPolicyClient({ adapters: [s.adapter], ...extra });
 for (const cutoff of [undefined, null, 0, 0.2])
   test("absent/null/inclusive cutoff passes through: " + cutoff, async () => {
     const s = setup();
@@ -177,7 +177,7 @@ test("metric unavailable remains null and fails a real cutoff, not absence of a 
     },
   ];
   assert.deepEqual(
-    urim.evaluateQualityV2(outcomes, [
+    urim.evaluateQuality(outcomes, [
       {
         questionId: "c",
         metric: "native_confidence",
@@ -186,7 +186,7 @@ test("metric unavailable remains null and fails a real cutoff, not absence of a 
     ]).rejectedIds,
     ["c"],
   );
-  const r = urim.evaluateQualityV2(outcomes, [
+  const r = urim.evaluateQuality(outcomes, [
     {
       questionId: "c",
       metric: "native_confidence",
@@ -199,7 +199,7 @@ test("metric unavailable remains null and fails a real cutoff, not absence of a 
 test("strict refusal stops or explicitly falls back; partial keeps answered siblings", async () => {
   for (const acceptance of ["strict", "partial"]) {
     const s = setup();
-    const def = urim.defineDecisionV2({
+    const def = urim.defineResolvedDecision({
       ...s.def,
       tiers: [OPENAI, JEV],
       questions: [...questions, { ...questions[0]!, id: "sibling" }],
@@ -263,7 +263,7 @@ test("schema/preparation runs once, with input and policy captured before first 
   let parses = 0,
     prepares = 0;
   const state = { text: "before" };
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     ...s.def,
     input: {
       ...input,
@@ -292,7 +292,7 @@ test("schema/preparation runs once, with input and policy captured before first 
 });
 test("input failure and duplicate/missing targets stop before I/O", async () => {
   const s = setup();
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     ...s.def,
     prepare: () => {
       throw Error("private sentinel");
@@ -359,7 +359,7 @@ test("cancelled call and spent total deadline never start a later tier", async (
   assert.equal(r.attempts.length, 1);
   assert.equal(r.attempts[0]?.outcome, "cancelled");
 });
-test("V2 prod fails closed; legacy-only adapters cannot silently re-encode", async () => {
+test("Production fails closed; legacy-only adapters cannot silently re-encode", async () => {
   const s = setup();
   assert.throws(
     () => client(s, { mode: "prod" }),
@@ -378,7 +378,7 @@ test("V2 prod fails closed; legacy-only adapters cannot silently re-encode", asy
   assert.equal(r.error?.type, "invalid_definition");
   assert.equal(s.calls.length, 0);
 });
-test("V2 reader rejects corrupt metric evidence and quality tags without projection", async () => {
+test("Decision envelope reader rejects corrupt metric evidence and quality tags without projection", async () => {
   const s = setup();
   const r = await client(s).decide(s.def, {}, s.policy);
   assert.ok(r.ok);
@@ -411,12 +411,12 @@ test("actual HTTP adapter sends compiled conditional scope and uses structured t
   const { httpAdapter, openaiDecisions } = await import("../src/adapters/index.ts");
   const primary = JEV;
   const s = setup();
-  const def = urim.defineDecisionV2({ ...s.def, tiers: [primary, OPENAI] });
+  const def = urim.defineResolvedDecision({ ...s.def, tiers: [primary, OPENAI] });
   const policy: any = {
     targets: def.tiers.map((t) => {
       const capability = {
         ...profile(t),
-        apiVersion: "synthetic-v2",
+        apiVersion: "synthetic-preview",
         featureHeaders: { "x-feature-mode": "synthetic" },
       };
       return {
@@ -470,7 +470,7 @@ test("actual HTTP adapter sends compiled conditional scope and uses structured t
     );
   };
   const r = await urim
-    .createClientV2({
+    .createPolicyClient({
       adapters: [httpAdapter(FAKE_SYSTEMONE), openaiDecisions()],
       env: { [FAKE_ENV]: "synthetic-key", OPENAI_API_KEY: "synthetic-key" },
       fetch: fetchFn,
@@ -484,7 +484,7 @@ test("actual HTTP adapter sends compiled conditional scope and uses structured t
 });
 test("native metric policy on a choice uses native confidence without replacing it by top probability", async () => {
   const s = setup();
-  const def = urim.defineDecisionV2({
+  const def = urim.defineResolvedDecision({
     ...s.def,
     questions: [
       {
@@ -548,12 +548,12 @@ test("native metric policy on a choice uses native confidence without replacing 
   assert.equal(s.calls.length, 2);
   assert.equal(r.attempts[0]?.assessments?.[0]?.value, 0.6);
 });
-test("V2 settled hooks run once, isolate errors and flush joins async completion", async () => {
+test("Decision settlement hooks run once, isolate errors and flush joins async completion", async () => {
   const s = setup();
-  const records: urim.SettledV2[] = [];
+  const records: urim.SettledDecision[] = [];
   const errors: unknown[] = [];
   const c = client(s, {
-    onSettled: async (record: urim.SettledV2) => {
+    onSettled: async (record: urim.SettledDecision) => {
       records.push(record);
       assert.ok(Object.isFrozen(record));
       throw Error("hook defect");
@@ -586,8 +586,8 @@ for (const [scenario, expectedError, sends] of [
       capability: profile(JEV) as urim.CapabilityProfile,
       endpoint: profile(JEV).endpoint,
     };
-    const records: urim.SettledV2[] = [];
-    const errors: [unknown, urim.SettledV2][] = [];
+    const records: urim.SettledDecision[] = [];
+    const errors: [unknown, urim.SettledDecision][] = [];
     const hookError = new Error("hook defect");
     const client = new urim.UrimClient({
       routing: { targets: [target] },
@@ -623,7 +623,7 @@ for (const [scenario, expectedError, sends] of [
 for (const entry of ["factory", "constructor"] as const) {
   const credentialFixture = (fallback = false) => {
     const tiers = fallback ? [JEV, OPENAI] : [JEV];
-    const definition = urim.defineDecisionV2({
+    const definition = urim.defineResolvedDecision({
       contract: "credential-snapshot",
       tiers,
       input,
@@ -640,9 +640,9 @@ for (const entry of ["factory", "constructor"] as const) {
       }),
       on: [urim.FailureReason.ProviderUnavailable],
     };
-    return (options: Omit<urim.ClientDepsV2, "adapters">, expected: readonly string[]) => {
+    return (options: Omit<urim.PolicyClientOptions, "adapters">, expected: readonly string[]) => {
       const sends: string[] = [];
-      const deps: urim.ClientDepsV2 = {
+      const deps: urim.PolicyClientOptions = {
         adapters: [httpAdapter(FAKE_SYSTEMONE), ...(fallback ? [openaiDecisions()] : [])],
         hookIds: { input: "test-input", transport: "test-http" },
         fetch: async (url, init) => {
@@ -680,7 +680,7 @@ for (const entry of ["factory", "constructor"] as const) {
           emit: () => client.emit(definition),
         };
       }
-      const client = urim.createClientV2(deps);
+      const client = urim.createPolicyClient(deps);
       return {
         sends,
         decide: () => client.decide(definition, {}, routing),
@@ -931,7 +931,7 @@ test("typed and imported routing policies produce equivalent plans, dispatch and
           {
             provider: "*",
             revision: "triage-mock-v1",
-            async sendCompiled(compiled: urim.CompiledRequestV2) {
+            async sendCompiled(compiled: urim.CompiledRequest) {
               const { family, model, state } = compiled.request;
               assert.deepEqual(state, { text: "I was charged twice." });
               assert.ok(!JSON.stringify(compiled.wire.body).includes("callsPerMinute"));
@@ -1089,7 +1089,7 @@ for (const stage of ["schema", "prepare"])
   test("default total deadline includes " + stage + " before any dispatch", async () => {
     const s = setup();
     let clock = 0;
-    const def = urim.defineDecisionV2({
+    const def = urim.defineResolvedDecision({
       ...s.def,
       input: {
         ...input,
@@ -1151,4 +1151,52 @@ test("ordered routing rejects a terminal error in the fallback list before dispa
   const result = await client(s).decide(s.def, {}, policy);
   assert.equal(result.error?.type, urim.ErrorCode.InvalidDefinition);
   assert.equal(s.calls.length, 0);
+});
+
+test("reject malformed policy data at import, before compact binding", () => {
+  const { policy } = setup();
+  for (const mutate of [
+    (t: typeof policy) => { t.targets[0].capability.questionKinds = ["typo"]; },
+    (t: typeof policy) => { t.targets[0].capability.unknownField = "typo"; },
+    (t: typeof policy) => { delete t.targets[0].capability; },
+    (t: typeof policy) => { t.skipUnsupported = "false"; },
+    (t: typeof policy) => { t.targets[0].quality[0].unknown = true; },
+  ]) {
+    const input = structuredClone(policy);
+    mutate(input);
+    assert.throws(() => urim.RoutingPolicy.fromJSON(input), { type: urim.ErrorCode.InvalidDefinition });
+  }
+});
+
+for (const reason of ["missing adapter", "bad context"]) {
+  test("static preflight matches decision for " + reason, async () => {
+    const { policy, def, adapter, calls } = setup();
+    const records: urim.SettledDecision[] = [];
+    const client = new urim.UrimClient({
+      routing: policy,
+      adapters: reason === "missing adapter" ? [] : [adapter],
+      onSettled: (record) => { records.push(record); },
+    });
+    const options = reason === "bad context" ? { routingContext: { count: Infinity } } : {};
+    const plan = client.explain(def, {}, options);
+    const result = await client.decide(def, {}, options);
+    await client.flush();
+
+    assert.equal(result.error?.type, reason === "bad context" ? "invalid_input" : "invalid_definition");
+    assert.equal(plan.ok, false);
+    if (!plan.ok) assert.equal(plan.error.type, result.error?.type);
+    assert.equal(records.length, 1);
+    assert.equal(calls.length, 0);
+  });
+}
+
+test("import a default endpoint from a serialized Python routing target", () => {
+  const { policy } = setup();
+  const raw = structuredClone(policy);
+  raw.targets[0].endpoint = null;
+  const imported = urim.RoutingPolicy.fromJSON(raw);
+  assert.equal(imported.targets[0]?.endpoint, null);
+
+  raw.targets[0].endpoint = false;
+  assert.throws(() => urim.RoutingPolicy.fromJSON(raw), { type: urim.ErrorCode.InvalidDefinition });
 });

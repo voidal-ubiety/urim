@@ -5,17 +5,17 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, NamedTuple, TypedDict
 
-from .cost import decimal_v2
-from .question import BinaryQuestion, ChoiceQuestion, Question
+from .cost import decimal
+from .question import Choice, Noul, Question
 
 
 def option_ids(question: Question) -> set[str]:
-    if isinstance(question, BinaryQuestion):
+    if isinstance(question, Noul):
         return {"yes", "no"}
-    return {option.id for option in (question.options if isinstance(question, ChoiceQuestion) else question.levels)}
+    return {option.id for option in (question.options if isinstance(question, Choice) else question.levels)}
 
 
 def action_grader(text: str | None, question: Question) -> tuple[str, dict[str, str]]:
@@ -58,51 +58,74 @@ def mistake_rules(text: str, mapping: dict[str, str]) -> list[dict[str, str]]:
     return rules
 
 
+def group_trials(targets: Sequence[str], rows: Sequence[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {target: [] for target in targets}
+    for row in rows:
+        groups[row["target"]].append(row)
+    return groups
+
+
+class GradedAction(NamedTuple):
+    expected: str | None
+    selected: str | None
+
+
+class CountedMistake(TypedDict):
+    name: str
+    expected: str
+    actual: str
+    count: int
+    keys: list[list[str | int]]
+
+
 def analyze_actions(
-    rows: Sequence[dict[str, Any]],
-    targets: Sequence[str],
+    by_target: Mapping[str, Sequence[dict[str, Any]]],
     baseline: str,
     action_id: str,
     grader: tuple[str, dict[str, str]],
     rules: Sequence[dict[str, str]],
 ) -> dict[str, Any]:
-    def action(row: dict[str, Any]) -> dict[str, Any]:
+    def action(row: dict[str, Any]) -> GradedAction:
         item = next(item for item in row["questions"] if item["id"] == action_id)
-        return {field: grader[1].get(item[field]) for field in ("expected", "selected")}
+        return GradedAction(grader[1].get(item["expected"]), grader[1].get(item["selected"]))
 
-    base = {(row["case_id"], row["repeat"]): action(row)["selected"] for row in rows if row["target"] == baseline}
+    # The baseline may appear last, and repeats can arrive in a different order.
+    base = {(row["case_id"], row["repeat"]): action(row) for row in by_target[baseline]}
     comparisons, aggregates = [], []
-    for target in targets:
+    for target, rows in by_target.items():
         counts = dict.fromkeys(("improved", "regressed", "stayed_wrong", "unchanged", "noncomparable"), 0)
         changes = []
         groups: dict[str, list[str | None]] = {}
         labeled = comparable = matches = 0
-        mistakes: list[dict[str, Any]] = [
+        mistakes: list[CountedMistake] = [
             {
-                **rule,
+                "name": rule["name"],
+                "expected": rule["expected"],
+                "actual": rule["actual"],
                 "count": 0,
                 "keys": [],
             }
             for rule in rules
         ]
+        by_mistake = {(item["expected"], item["actual"]): item for item in mistakes}
+
         for row in rows:
-            if row["target"] != target:
-                continue
             case_id, repeat = row["case_id"], row["repeat"]
-            item = action(row)
-            expected, after = item["expected"], item["selected"]
+            reference = base[case_id, repeat]
+            expected, after = reference if target == baseline else action(row)
             groups.setdefault(case_id, []).append(after)
             labeled += expected is not None
             if expected is not None and after is not None:
                 comparable += 1
                 matches += expected == after
-                for rule in mistakes:
-                    if rule["expected"] == expected and rule["actual"] == after:
-                        rule["count"] += 1
-                        rule["keys"].append([case_id, repeat])
+                mistake = by_mistake.get((expected, after))
+                if mistake is not None:
+                    mistake["count"] += 1
+                    mistake["keys"].append([case_id, repeat])
+
             if target == baseline:
                 continue
-            before = base[case_id, repeat]
+            before = reference.selected
             if expected is None or before is None or after is None:
                 disposition = "noncomparable"
             elif before == expected:
@@ -221,7 +244,7 @@ def dataset_comparison(actions: dict[str, Any], costs: Sequence[dict[str, Any]])
                 "known_subtotal": None if subtotal is None else subtotal["amount"],
                 "estimate_per1000": None
                 if estimate is None or not math.isfinite(estimate)
-                else decimal_v2(float(f"{estimate:.12g}")),
+                else decimal(float(f"{estimate:.12g}")),
             }
         )
     return result

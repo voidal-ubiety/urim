@@ -1,7 +1,7 @@
 import * as u from "../src/index.ts";
 import { JEV } from "./fixtures.ts";
 export function identityFixture() {
-  const definition = u.defineDecisionV2({
+  const definition = u.defineResolvedDecision({
     contract: "identity@1.0.0",
     tiers: [JEV],
     input: { parse: (value) => ({ ok: true as const, value }), toJSONSchema: () => ({ type: "object" }) },
@@ -48,8 +48,8 @@ export function identityFixture() {
     ],
     on: ["timeout", "provider_unavailable"],
   };
-  const calls: u.CompiledRequestV2[] = [];
-  const adapter: u.AdapterV2 & {
+  const calls: u.CompiledRequest[] = [];
+  const adapter: u.DecisionAdapter & {
     revision: string;
   } = {
     provider: "*",

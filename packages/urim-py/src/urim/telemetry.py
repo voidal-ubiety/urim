@@ -9,7 +9,7 @@ from time import time_ns
 from typing import Generic, Protocol, TypeVar
 
 from .decision_observer import DecisionEvent, DecisionTelemetry, DecisionWork, EventFields, telemetry_error_code
-from .decision_types import DecisionResult, FailureV2
+from .decision_types import DecisionFailure, DecisionResult
 
 
 class _TelemetrySpan(Protocol):
@@ -64,7 +64,7 @@ class _OpenTelemetry(Generic[_Span]):
 
         try:
             result = await decide(observer)
-            if isinstance(result, FailureV2):
+            if isinstance(result, DecisionFailure):
                 error_type = result.error.type
                 if error_type == "cancelled":
                     self._finish(span, "cancelled")

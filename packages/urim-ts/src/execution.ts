@@ -1,100 +1,102 @@
 import {
-  captureExecutionV2,
-  emitV2,
+  captureExecution,
+  emitExecution,
   validateExecutionLock,
   parseExecutionLock,
-  pinsCurrentV2,
+  pinsCurrent,
   type HookIds,
-  type RuntimeBindingsV2,
+  type RuntimeBindings,
   type ExecutionLock,
-  type EmittedV2,
+  type EmittedExecution,
 } from "./execution-lock.ts";
 import { chooseRoute, type RoutingSelection } from "./routing.ts";
 import type { RoutingPolicy } from "./routing-policy.ts";
 export type { RoutingTarget } from "./routing.ts";
-/** Explicit V2 orchestration with opt-in registered production identity. */
-import { defineDecisionV2, type DefinitionV2 } from "./decision-definition.ts";
-import { compileRequestV2 } from "./request.ts";
-import { buildResultV2, decodeReplyV2 } from "./response.ts";
-import { evaluateQualityV2 } from "./quality.ts";
+/** Policy-based execution with opt-in registered production identity. */
+import type { ResolvedDefinition } from "./decision-definition.ts";
+import { compileCapturedRequest } from "./request.ts";
+import { buildDecisionResult, decodeDecisionReply } from "./response.ts";
+import { evaluateQuality } from "./quality.ts";
 import { isFailureReason, UrimError } from "./errors.ts";
 import { requestIdOf } from "./camps/index.ts";
 import {
   DESCRIPTORS,
+  inactiveModelReason,
   isCloudflareClefScope,
   isGeminiDecisionsScope,
   isMicrosoftDecisionsScope,
 } from "./descriptors.ts";
+import { isRecordedTransport } from "./recorded-transport.ts";
 import { sendOnce } from "./client.ts";
 import type { Adapter } from "./testing.ts";
 import { telemetryErrorCode, type ObserveDecision } from "./decision-observer.ts";
-import type { WireReply, SchemaAdapter } from "./types.ts";
+import type { WireReply } from "./types.ts";
 import type {
-  AttemptV2,
-  CompiledRequestV2,
-  ErrorV2,
+  DecisionAttempt,
+  CompiledRequest,
+  DecisionError,
   DecisionResult,
   ExecutionPlan,
-  JsonV2,
-  RoutingTraceV2,
+  JsonValue,
+  RoutingTrace,
   PlanStep,
 } from "./decision-types.ts";
 import { deepFreeze } from "./freeze.ts";
-import { estimateCostV2, admitCostV2, costTraceV2, type ExposureStateV2 } from "./cost.ts";
-export type AdapterV2 = Pick<Adapter, "provider" | "credentialEnv"> & {
+import { estimateDecisionCost, admitCost, costTrace, type ExposureState } from "./cost.ts";
+export type DecisionAdapter = Pick<Adapter, "provider" | "credentialEnv"> & {
   readonly revision?: string;
   readonly fallbackCredentialEnv?: string;
   sendCompiled(
-    compiled: CompiledRequestV2,
+    compiled: CompiledRequest,
     io: Parameters<Adapter["send"]>[1] & {
       readonly credentialOverride?: boolean;
     },
   ): Promise<WireReply>;
 };
-export type SettledV2 = {
+export type SettledDecision = {
   readonly settled: "urim/2";
   readonly result: DecisionResult;
 };
-export type RegistrationV2 = {
-  readonly definition: DefinitionV2<any>;
+export type PolicyBoundRegistration = {
+  readonly definition: ResolvedDefinition<any>;
   readonly policy: RoutingPolicy;
   readonly lock: ExecutionLock;
 };
-export type ClientDepsV2 = {
+export type PolicyClientOptions = {
   readonly hookIds?: HookIds;
-  readonly registrations?: readonly RegistrationV2[];
-  readonly adapters: readonly AdapterV2[];
+  readonly registrations?: readonly PolicyBoundRegistration[];
+  readonly adapters: readonly DecisionAdapter[];
   readonly credentials?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly mode?: "dev" | "prod";
   readonly now?: () => number;
   readonly fetch?: typeof fetch;
   readonly deadlineMs?: number;
-  readonly onSettled?: (settled: SettledV2) => void | Promise<void>;
-  readonly onHookError?: (error: unknown, settled: SettledV2) => void;
+  readonly onSettled?: (settled: SettledDecision) => void | Promise<void>;
+  readonly onHookError?: (error: unknown, settled: SettledDecision) => void;
 };
-export type DecideOptionsV2 = {
+export type OrderedDecideOptions = {
   readonly signal?: AbortSignal;
   readonly deadlineMs?: number | null;
-  readonly routingContext?: Readonly<Record<string, JsonV2>>;
+  readonly routingContext?: Readonly<Record<string, JsonValue>>;
 };
-export type ClientV2 = {
-  emit<I>(def: DefinitionV2<I>, policy: RoutingPolicy): EmittedV2;
+export type PolicyClient = {
+  emit<I>(def: ResolvedDefinition<I>, policy: RoutingPolicy): EmittedExecution;
   flush(): Promise<void>;
   explain<I>(
-    def: DefinitionV2<I>,
+    def: ResolvedDefinition<I>,
     input: I,
     policy: RoutingPolicy,
-    opts?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+    opts?: Pick<OrderedDecideOptions, "deadlineMs" | "routingContext">,
   ): ExecutionPlan;
   decide<I>(
-    def: DefinitionV2<I>,
+    def: ResolvedDefinition<I>,
     input: I,
     policy: RoutingPolicy,
-    opts?: DecideOptionsV2,
+    opts?: OrderedDecideOptions,
   ): Promise<DecisionResult>;
 };
-const asData = (e: UrimError): ErrorV2 => ({
+const asData = (e: UrimError): DecisionError => ({
   type: e.type,
   message: e.message,
   ...(e.tier === undefined ? {} : { tier: e.tier }),
@@ -102,19 +104,19 @@ const asData = (e: UrimError): ErrorV2 => ({
   ...(e.status === undefined ? {} : { status: e.status }),
   ...(e.retryAfterMs === undefined ? {} : { retryAfterMs: e.retryAfterMs }),
 });
-export function createClientV2(deps: ClientDepsV2): ClientV2 {
-  return createClientRuntimeV2(deps).client;
+export function createPolicyClient(deps: PolicyClientOptions): PolicyClient {
+  return createPolicyRuntime(deps).client;
 }
 
 /** Internal runtime shared by the explicit engine and the client-scoped facade. */
-export function createClientRuntimeV2(deps: ClientDepsV2) {
+export function createPolicyRuntime(deps: PolicyClientOptions) {
   const { env: explicitEnv, credentials: overrides, ...config } = deps;
   deps = {
     ...config,
     ...(config.hookIds === undefined ? {} : { hookIds: structuredClone(config.hookIds) }),
   };
   if (deps.mode !== undefined && !["dev", "prod"].includes(deps.mode))
-    throw new UrimError("lock_violation", "invalid V2 mode");
+    throw new UrimError("lock_violation", "invalid client mode");
   const credentials = new Map(
     Object.entries(overrides ?? {}).map(([provider, value]) => [
       provider,
@@ -125,7 +127,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     now = deps.now ?? Date.now,
     fetchFn = deps.fetch ?? globalThis.fetch;
   const environment = explicitEnv ?? globalThis.process?.env;
-  const defaultCredentials = new Map<AdapterV2, string>();
+  const defaultCredentials = new Map<DecisionAdapter, string>();
   for (const adapter of adapters) {
     const name = adapter.credentialEnv;
     if (name === undefined || (adapter.provider !== "*" && credentials.has(adapter.provider)))
@@ -144,7 +146,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     )
   )
     throw new UrimError("invalid_definition", "deadlineMs must be finite and positive");
-  const bindings = (): RuntimeBindingsV2 => ({
+  const bindings = (): RuntimeBindings => ({
     adapters: adapters.map((a) => ({
       provider: a.provider,
       ...(a.revision === undefined ? {} : { revision: a.revision }),
@@ -160,42 +162,54 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   });
   const registrations = (deps.registrations ?? []).map((r) => {
     const parsed = parseExecutionLock(r.lock);
-    if (!parsed.ok) throw new UrimError("lock_violation", "invalid registered V2 lock");
-    validateExecutionLock(parsed.lock, emitV2(r.definition, r.policy, bindings()));
+    if (!parsed.ok) throw new UrimError("lock_violation", "invalid registered execution lock");
+    validateExecutionLock(parsed.lock, emitExecution(r.definition, r.policy, bindings()));
     return { definition: r.definition, lock: parsed.lock };
   });
   if (deps.mode === "prod" && !registrations.length)
-    throw new UrimError("lock_violation", "V2 prod requires registered definition/policy locks");
+    throw new UrimError("lock_violation", "production requires registered definition/policy locks");
   const allowedDeadline = (ms: number | undefined) =>
     deps.mode !== "prod" ||
     deps.deadlineMs === undefined ||
     (ms !== undefined && ms <= deps.deadlineMs);
   const prepare = <I>(
-    definition: DefinitionV2<I>,
+    definition: ResolvedDefinition<I>,
     input: I,
     policyIn: RoutingPolicy,
     requiredNativeConfidence: readonly string[],
   ) => {
-    const fail = (error: ErrorV2) => ({ ok: false as const, error });
-    let captured: ReturnType<typeof captureExecutionV2<I>>;
+    const fail = (error: DecisionError) => ({ ok: false as const, error });
+    let captured: ReturnType<typeof captureExecution<I>>;
     try {
-      captured = captureExecutionV2(definition, policyIn, bindings());
+      captured = captureExecution(definition, policyIn, bindings());
       if (deps.mode === "prod") {
         const registration = registrations.find(
           (r) => r.definition === definition && r.lock.contract.hash === captured.emitted.hash,
         );
         if (!registration)
-          return fail({ type: "lock_violation", message: "unregistered or changed V2 execution" });
+          return fail({ type: "lock_violation", message: "unregistered or changed execution" });
         validateExecutionLock(registration.lock, captured.emitted);
       }
     } catch (e) {
       return fail({
         type: e instanceof UrimError ? e.type : "invalid_definition",
-        message: e instanceof UrimError ? e.message : "invalid V2 definition or policy",
+        message: e instanceof UrimError ? e.message : "invalid definition or policy",
       });
     }
-    const { def, policy, schema, emitted } = captured,
+    const { def, policy, emitted } = captured,
       contractHash = emitted.hash;
+    if (!isRecordedTransport(fetchFn)) {
+      for (const tier of def.tiers) {
+        const message = inactiveModelReason(tier.provider, tier.model);
+        if (message) {
+          return fail({
+            type: "invalid_definition",
+            message,
+            tier: tier.id,
+          });
+        }
+      }
+    }
     let prepared: unknown;
     try {
       const p = def.input.parse(input);
@@ -204,17 +218,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     } catch {
       return fail({ type: "invalid_input", message: "input schema or preparation failed" });
     }
-    const identity: SchemaAdapter<unknown> = {
-      parse: (value) => ({ ok: true, value }),
-      toJSONSchema: () => schema,
-    };
-    const preparedDef = defineDecisionV2({
-      contract: def.contract,
-      tiers: def.tiers,
-      questions: def.questions,
-      input: identity,
-      ...(def.imageField === undefined ? {} : { imageField: def.imageField }),
-    });
+
     const compiled = def.tiers.map((t) => {
       const target = policy.targets.find((x) => x.tierId === t.id)!;
       if (
@@ -232,11 +236,11 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         };
       }
       const { tierId: _id, quality: _quality, ...options } = target;
-      return compileRequestV2(preparedDef, t.id, prepared, {
+      return compileCapturedRequest(def, t.id, prepared, {
         ...options,
         acceptance: policy.acceptance ?? "strict",
         captureRaw: policy.captureRaw ?? false,
-      });
+      }, "prepared");
     });
     for (const c of compiled)
       if (!c.ok && (c.error.type !== "invalid_definition" || !policy.skipUnsupported))
@@ -251,11 +255,20 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       requiredNativeConfidence,
     };
   };
-  const adapterFor = (provider: string) =>
-    adapters.find((a) => a.provider === provider) ?? adapters.find((a) => a.provider === "*");
+  function adapterFor(provider: string) {
+    const adapter = adapters.find(a => a.provider === provider) ?? adapters.find(a => a.provider === "*");
+    return typeof adapter?.sendCompiled === "function" ? adapter : undefined;
+  }
+
+  const missingAdapter = (tier: string): DecisionError => ({
+    type: "invalid_definition",
+    message: "no compiled-send adapter for tier",
+    tier,
+  });
+
   const routeChoice = (
     p: Extract<ReturnType<typeof prepare>, { ok: true }>,
-    context: DecideOptionsV2["routingContext"],
+    context: OrderedDecideOptions["routingContext"],
   ) => {
     if (p.policy.selection === undefined) return undefined;
     const route = chooseRoute(
@@ -265,7 +278,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         const index = p.def.tiers.findIndex((t) => t.id === tierId);
         return (
           p.compiled[index]?.ok === true &&
-          typeof adapterFor(p.def.tiers[index]!.provider)?.sendCompiled === "function"
+          adapterFor(p.def.tiers[index]!.provider) !== undefined
         );
       },
       p.policy.skipUnsupported ?? false,
@@ -286,8 +299,8 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   };
   type Prepared = Extract<ReturnType<typeof prepare>, { ok: true }>;
 
-  const initialExposure: ExposureStateV2 = { reserved: "0", unknown: 0 };
-  const exposureAfter = (step: PlanStep, previous: ExposureStateV2): ExposureStateV2 =>
+  const initialExposure: ExposureState = { reserved: "0", unknown: 0 };
+  const exposureAfter = (step: PlanStep, previous: ExposureState): ExposureState =>
     step.cost === undefined
       ? previous
       : { reserved: step.cost.reservedAfter, unknown: step.cost.unknownAfter };
@@ -295,7 +308,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   function planStep(
     p: Prepared,
     index: number,
-    state: ExposureStateV2,
+    state: ExposureState,
     budgetFallback: boolean,
   ): PlanStep {
     const tier = p.def.tiers[index]!,
@@ -310,20 +323,22 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       };
     const policy = p.policy.cost;
     if (policy === undefined) return { ...base, action: "call" };
-    const quote = estimateCostV2(compiled.compiled, policy);
-    const admitted = admitCostV2(policy, quote, state);
+    const quote = estimateDecisionCost(compiled.compiled, policy);
+    const admitted = admitCost(policy, quote, state);
     return {
       ...base,
       action: admitted ? "call" : budgetFallback ? "skip_budget" : "stop_budget",
-      cost: costTraceV2(policy, quote, state, admitted),
+      cost: costTrace(policy, quote, state, admitted),
     };
   }
 
-  function staticPlan(p: Prepared): PlanStep[] {
+  function staticPlan(p: Prepared): PlanStep[] | DecisionError {
     const steps: PlanStep[] = [];
     let state = initialExposure;
     const budgetFallback = p.policy.on?.includes("budget") ?? false;
     for (let index = 0; index < p.def.tiers.length; index++) {
+      const tier = p.def.tiers[index]!;
+      if (p.compiled[index]!.ok && !adapterFor(tier.provider)) return missingAdapter(tier.id);
       const step = planStep(p, index, state, budgetFallback);
       steps.push(step);
       state = exposureAfter(step, state);
@@ -335,14 +350,14 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   function contextualPlan(p: Prepared, selection: RoutingSelection, primary: string): PlanStep[] {
     const indices = new Map(p.def.tiers.map((tier, index) => [tier.id, index]));
     const budgetTarget = selection.onFailure.find((edge) => edge.reason === "budget")?.tierId;
-    function path(tierId: string, state: ExposureStateV2, seen: ReadonlySet<string>): PlanStep[] {
+    function path(tierId: string, state: ExposureState, seen: ReadonlySet<string>): PlanStep[] {
       const index = indices.get(tierId)!;
       const visited = new Set(seen).add(tierId);
       const nextBudget =
         budgetTarget !== undefined && !visited.has(budgetTarget) ? budgetTarget : undefined;
       const tier = p.def.tiers[index]!;
       let step = planStep(p, index, state, nextBudget !== undefined);
-      if (typeof adapterFor(tier.provider)?.sendCompiled !== "function")
+      if (!adapterFor(tier.provider))
         step = {
           tier: tierId,
           timeoutMs: step.timeoutMs,
@@ -365,18 +380,18 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
   }
 
   const core = async <I>(
-    definition: DefinitionV2<I>,
+    definition: ResolvedDefinition<I>,
     input: I,
     policyIn: RoutingPolicy,
-    opts: DecideOptionsV2 = {},
+    opts: OrderedDecideOptions = {},
     requiredNativeConfidence: readonly string[] = [],
     observe?: ObserveDecision,
   ): Promise<DecisionResult> => {
     const deadlineMs =
       opts.deadlineMs === undefined ? deps.deadlineMs : (opts.deadlineMs ?? undefined);
-    const attempts: AttemptV2[] = [],
+    const attempts: DecisionAttempt[] = [],
       requestIds: Record<string, string> = {};
-    function recordAttempt(attempt: AttemptV2, index: number, skipped = false): void {
+    function recordAttempt(attempt: DecisionAttempt, index: number, skipped = false): void {
       attempts.push(attempt);
       observe?.(skipped ? "urim.skip" : "urim.attempt", {
         "urim.tier.index": index,
@@ -387,10 +402,10 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         "urim.attempt.adapter_entered": attempt.timing?.dispatchStarted ?? false,
       });
     }
-    let routing: RoutingTraceV2 | undefined;
+    let routing: RoutingTrace | undefined;
     const finish = (result: DecisionResult): DecisionResult =>
       routing === undefined ? result : deepFreeze({ ...result, routing });
-    const fail = (error: ErrorV2): DecisionResult =>
+    const fail = (error: DecisionError): DecisionResult =>
       finish(
         deepFreeze({
           ok: false,
@@ -431,14 +446,14 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     }
     if (route?.error !== undefined) return fail(route.error);
     const seen = new Set<number>();
-    const fallback = (reason: ErrorV2["type"] | undefined): string | undefined =>
+    const fallback = (reason: DecisionError["type"] | undefined): string | undefined =>
       policy.selection?.onFailure.find((step) => step.reason === reason)?.tierId;
-    const continues = (reason: ErrorV2["type"]) =>
+    const continues = (reason: DecisionError["type"]) =>
       policy.selection === undefined
         ? isFailureReason(reason) && policy.on?.includes(reason) === true
         : fallback(reason) !== undefined;
-    const pins = () => deps.mode !== "prod" || pinsCurrentV2(def, emitted, bindings().adapters);
-    let exposure: ExposureStateV2 = { reserved: "0", unknown: 0 };
+    const pins = () => deps.mode !== "prod" || pinsCurrent(def, emitted, bindings().adapters);
+    let exposure: ExposureState = { reserved: "0", unknown: 0 };
     let spent = false,
       last: DecisionResult | undefined,
       rejected: (() => DecisionResult) | undefined;
@@ -456,7 +471,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       const target = fallback(last?.error?.type);
       return target === undefined ? -1 : tierIndex(target);
     };
-    let nextFallback: { from: number; reason: ErrorV2["type"] } | undefined;
+    let nextFallback: { from: number; reason: DecisionError["type"] } | undefined;
     for (let i = initial; i >= 0 && i < def.tiers.length && !seen.has(i); i = advance(i)) {
       const tier = def.tiers[i]!;
       seen.add(i);
@@ -485,15 +500,10 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         continue;
       }
       const adapter = adapterFor(tier.provider);
-      if (!adapter || typeof adapter.sendCompiled !== "function")
-        return fail({
-          type: "invalid_definition",
-          message: "no compiled-send adapter for tier",
-          tier: tier.id,
-        });
+      if (!adapter) return fail(missingAdapter(tier.id));
       const target = policy.targets.find((t) => t.tierId === tier.id)!;
       const before = exposure,
-        quote = policy.cost === undefined ? undefined : estimateCostV2(c.compiled, policy.cost);
+        quote = policy.cost === undefined ? undefined : estimateDecisionCost(c.compiled, policy.cost);
       const t0 = now();
       let remaining =
         deadlineMs === undefined ? undefined : spent ? 0 : Math.max(0, deadlineMs - (t0 - started));
@@ -508,9 +518,9 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         remaining !== 0 &&
         policy.cost !== undefined &&
         quote !== undefined &&
-        !admitCostV2(policy.cost, quote, before)
+        !admitCost(policy.cost, quote, before)
       ) {
-        const error: ErrorV2 = {
+        const error: DecisionError = {
           type: "budget",
           message: "known estimated exposure exceeds configured cap",
           tier: tier.id,
@@ -522,7 +532,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
             latencyMs: 0,
             error,
             capability: c.compiled.capability,
-            cost: costTraceV2(policy.cost, quote, before, false),
+            cost: costTrace(policy.cost, quote, before, false),
             timing: {
               allocationMs: allocation ?? null,
               totalRemainingMs: remaining ?? null,
@@ -559,7 +569,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
               throw new UrimError("lock_violation", "execution pins changed before adapter entry");
             dispatchStarted = true;
             if (policy.cost !== undefined && quote !== undefined) {
-              const cost = costTraceV2(policy.cost, quote, before, true);
+              const cost = costTrace(policy.cost, quote, before, true);
               exposure = { reserved: cost.reservedAfter, unknown: cost.unknownAfter };
             }
             return adapter.sendCompiled(
@@ -622,7 +632,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         microsoftDecisions,
       };
       let decoded = sent.ok
-        ? decodeReplyV2(c.compiled.request, tier, sent.reply, decodeOptions)
+        ? decodeDecisionReply(c.compiled.request, tier, sent.reply, decodeOptions)
         : null;
       if (decoded?.ok && requiredNativeConfidence.length > 0) {
         const outcomes = decoded.projection.outcomes;
@@ -652,12 +662,12 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
       const quality =
         decoded?.projection === null || decoded === null
           ? null
-          : evaluateQualityV2(
+          : evaluateQuality(
               decoded.projection.outcomes,
               policy.targets.find((t) => t.tierId === tier.id)!.quality ?? [],
             );
       if (quality && sent.ok)
-        decoded = decodeReplyV2(c.compiled.request, tier, sent.reply, {
+        decoded = decodeDecisionReply(c.compiled.request, tier, sent.reply, {
           ...decodeOptions,
           policyRejectedIds: quality.rejectedIds,
         });
@@ -693,7 +703,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
           },
           ...(policy.cost === undefined || quote === undefined
             ? {}
-            : { cost: costTraceV2(policy.cost, quote, before, dispatchStarted) }),
+            : { cost: costTrace(policy.cost, quote, before, dispatchStarted) }),
           ...(error === null ? {} : { error }),
           ...(quality === null ? {} : { assessments: quality.assessments }),
           ...(decoded?.projection == null ? {} : { projection: decoded.projection }),
@@ -704,7 +714,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         const snapshot = decoded;
         rejected = () =>
           finish(
-            buildResultV2({
+            buildDecisionResult({
               def: resultDefinition,
               contractHash,
               tier,
@@ -742,7 +752,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
             if (deps.onHookError) deps.onHookError(error, record);
             else if (!warned) {
               warned = true;
-              console.warn("urim: V2 onSettled failed");
+              console.warn("urim: onSettled failed");
             }
           } catch {
             /* isolate the error sink */
@@ -754,22 +764,22 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     return result;
   };
   const decideAndSettle = async <I>(
-    def: DefinitionV2<I>,
+    def: ResolvedDefinition<I>,
     input: I,
     policy: RoutingPolicy,
-    opts?: DecideOptionsV2,
+    opts?: OrderedDecideOptions,
     requiredNativeConfidence?: readonly string[],
     observe?: ObserveDecision,
   ): Promise<DecisionResult> =>
     settle(await core(def, input, policy, opts, requiredNativeConfidence, observe));
 
   const client = {
-    emit: (def, policy) => emitV2(def, policy, bindings()),
+    emit: (def, policy) => emitExecution(def, policy, bindings()),
     explain<I>(
-      definition: DefinitionV2<I>,
+      definition: ResolvedDefinition<I>,
       input: I,
       policyIn: RoutingPolicy,
-      opts: Pick<DecideOptionsV2, "deadlineMs" | "routingContext"> = {},
+      opts: Pick<OrderedDecideOptions, "deadlineMs" | "routingContext"> = {},
       requiredNativeConfidence: readonly string[] = [],
     ): ExecutionPlan {
       const deadlineMs =
@@ -803,6 +813,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
         primary = route?.trace.primaryTierId;
       const contextual = selection !== undefined && primary != null;
       const steps = contextual ? contextualPlan(p, selection, primary) : staticPlan(p);
+      if (!Array.isArray(steps)) return { ok: false, error: steps };
       const assumption = contextual
         ? "conditional_on_attempt_failure"
         : "all_reached_attempts_fall_back";
@@ -821,7 +832,7 @@ export function createClientRuntimeV2(deps: ClientDepsV2) {
     async flush() {
       while (pending.size) await Promise.allSettled([...pending]);
     },
-  } satisfies ClientV2;
+  } satisfies PolicyClient;
   return {
     client,
     decide: decideAndSettle,

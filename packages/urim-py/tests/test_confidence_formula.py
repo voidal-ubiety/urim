@@ -134,9 +134,19 @@ def test_fit_flags_sentinel_answers_as_escalated():
 
 
 def test_envelope_confidence_formula_is_optional_and_closed():
-    golden = load(TS / "test/golden/envelope.v1.example.json")
+    golden = load(TS / "test/golden/envelope.example.json")
     assert golden["answers"]["page"]["confidenceFormula"] == "systemone_normalized"
     strip = {k: {kk: vv for kk, vv in v.items() if kk != "confidenceFormula"} for k, v in golden["answers"].items()}
     assert read_envelope({**golden, "answers": strip})[0]
     bad = {**golden["answers"], "page": {**golden["answers"]["page"], "confidenceFormula": "top_probability"}}
     assert not read_envelope({**golden, "answers": bad})[0]
+
+
+def test_native_projection_retains_zero_without_the_unavailable_sentinel():
+    from urim.camps.shared import binary_answer, native_answer
+
+    answer = {"confidence": 0, "probabilities": {}}
+    assert native_answer("team", answer, "billing", "billing", False).confidence == 0
+    assert native_answer("team", answer, "billing", "billing", True).confidence is None
+    tie = binary_answer("open", 0.5)
+    assert tie.confidence == 0 and tie.native_confidence is None

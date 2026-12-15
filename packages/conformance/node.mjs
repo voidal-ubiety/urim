@@ -56,7 +56,7 @@ function setup(request, sentinel = false) {
     camp: request.family,
     questionTypes: ["noul", "choice", "score"],
   });
-  const definition = u.defineDecisionV2({
+  const definition = u.defineResolvedDecision({
     contract: "conformance@1.0.0",
     tiers: [tier],
     input: { parse: (value) => ({ ok: true, value }), toJSONSchema: () => ({ type: "object" }) },
@@ -126,14 +126,14 @@ async function execute(request, fetch, sentinel = false, patch = () => {}, extra
     },
     ...clientExtra,
   };
-  const emitted = u.createClientV2(deps).emit(s.definition, s.policy),
+  const emitted = u.createPolicyClient(deps).emit(s.definition, s.policy),
     lock = u.createExecutionLock(emitted);
   sdkIdentities.push({
     hash: emitted.hash,
     behaviors: emitted.document.behaviors,
     pins: emitted.document.pins,
   });
-  const client = u.createClientV2({
+  const client = u.createPolicyClient({
     ...deps,
     mode: "prod",
     registrations: [
@@ -414,7 +414,7 @@ for (const v of read("./chains.json").cases) {
     secondary = setup(cases.find((c) => c.id === "systemone_binary_request").request);
   let clock = 0,
     calls = 0;
-  const definition = u.defineDecisionV2({
+  const definition = u.defineResolvedDecision({
     ...primary.definition,
     tiers: [primary.tier, secondary.tier],
     ...(v.prepareClock === undefined
@@ -516,14 +516,14 @@ for (const v of read("./chains.json").cases) {
     },
     ...(v.defaultDeadline === undefined ? {} : { deadlineMs: v.defaultDeadline }),
   };
-  const emitted = u.createClientV2(deps).emit(definition, policy),
+  const emitted = u.createPolicyClient(deps).emit(definition, policy),
     lock = u.createExecutionLock(emitted);
   sdkIdentities.push({
     hash: emitted.hash,
     behaviors: emitted.document.behaviors,
     pins: emitted.document.pins,
   });
-  const client = u.createClientV2({
+  const client = u.createPolicyClient({
     ...deps,
     mode: v.dev ? "dev" : "prod",
     registrations: [
@@ -613,7 +613,7 @@ for (const v of read("./chains.json").validationOrigins) {
     id: v.question,
     criteria: v.separateCriteria ? { yes: "Urgent", no: "Routine" } : null,
   };
-  const definition = u.defineDecisionV2({
+  const definition = u.defineResolvedDecision({
     ...targets[0].definition,
     tiers: targets.map((t) => t.tier),
     questions: [question],
@@ -640,7 +640,7 @@ for (const v of read("./chains.json").validationOrigins) {
       usage: { input_tokens: 1, output_tokens: 0 },
     });
   };
-  const client = u.createClientV2({
+  const client = u.createPolicyClient({
     adapters: targets.map((t) => t.adapter),
     fetch,
     env: { FAKE_SYSTEMONE_API_KEY: "synthetic", OPENAI_API_KEY: "synthetic" },
@@ -849,6 +849,7 @@ async function executeBuiltIn(
     tiers: [{ provider, model: selector }],
     input: { parse: (value) => ({ ok: true, value }), toJSONSchema: () => ({ type: "object" }) },
     questions: request.questions,
+    ...(request.imageField ? { imageField: request.imageField } : {}),
   });
   const client = new u.UrimClient({
     routing: {
@@ -920,6 +921,69 @@ for (const { selector, reportedModel, pocVectors } of Object.values(providerCont
     });
   }
 }
+async function lifecycleControls(question) {
+  const { catalog, inactive, adapterRevisions } = read("./model-lifecycle.json");
+  for (const [provider, model, hint] of inactive) {
+    const active = catalog[provider][0];
+    for (const route of ["explicit", "default", "fallback"]) {
+      const models = route === "fallback" ? [active, model] : [model];
+      const targets = models.map((selector) => controlTarget(
+        "systemone",
+        {
+          provider,
+          selector,
+          endpoint: u.DESCRIPTORS[provider].url,
+          source: u.DESCRIPTORS[provider].sources[0],
+        },
+        { maxChoiceOptions: 3, maxOrdinalLevels: 4 },
+      ));
+      const definition = u.defineDecision({
+        contract: "support.triage",
+        tiers: models.map((model) => ({ provider, model })),
+        input: { parse: (value) => ({ ok: true, value }), toJSONSchema: () => ({ type: "object" }) },
+        questions: [question],
+      });
+      const routing = { targets };
+      if (route !== "explicit") {
+        routing.selection = {
+          rules: [],
+          otherwise: targets[0].tierId,
+          onFailure: targets.slice(1).map(({ tierId }) => ({ reason: "provider_unavailable", tierId })),
+        };
+      }
+      let calls = 0;
+      const client = new u.UrimClient({
+        routing,
+        credentials: { [provider]: "mock" },
+        fetch: async () => {
+          calls++;
+          return Response.json({}, { status: 503 });
+        },
+      });
+      const plan = client.explain(definition, {});
+      const result = await client.decide(definition, {});
+      const id = "lifecycle/" + provider + "/" + model + "/" + route;
+      assert.equal(calls, 0, id);
+      assert.deepEqual(result.attempts, [], id);
+      for (const checked of [plan, result]) {
+        assert.equal(checked.error?.type, "invalid_definition", id);
+        assert.ok(checked.error.message.includes(hint), id);
+      }
+      observations.push({
+        id,
+        calls,
+        error: result.error.type,
+      });
+    }
+  }
+  for (const [provider, expected] of Object.entries(adapterRevisions)) {
+    assert.equal(a.httpAdapter(u.DESCRIPTORS[provider]).revision, expected, provider);
+  }
+  for (const [name, models] of Object.entries(catalog)) {
+    assert.deepEqual(u.decisionModels(name === "jev" ? providerControls.systemone.provider : name), models);
+  }
+}
+
 async function liquidControls() {
   const control = {
     provider: "liquid",
@@ -1004,6 +1068,39 @@ async function liquidControls() {
     instructions: team.instructions,
     options: Object.entries(team.criteria).map(([id, description]) => ({ id, description })),
   };
+  await lifecycleControls(question);
+  const { catalog, photos } = read("./model-lifecycle.json");
+  for (const selector of catalog.liquid) {
+    for (const [format, photo] of Object.entries({ text: null, ...photos })) {
+      const sent = [];
+      const result = await executeBuiltIn(
+        {
+          family: "systemone",
+          state: photo ? { ...state, photo } : state,
+          imageField: photo ? "photo" : undefined,
+          questions: [question],
+          acceptance: "strict",
+          captureRaw: false,
+        },
+        async (_, init) => {
+          sent.push(JSON.parse(init.body));
+          return Response.json({ ...body, model: selector });
+        },
+        { ...control, selector },
+      );
+      const id = "liquid/" + selector + "/" + format;
+      assert.ok(result.ok, id + ": " + result.error?.message);
+      const expected = { ...native, model: selector };
+      if (photo) expected.images = [photo];
+      assert.deepEqual(sent, [expected], id);
+      assert.equal(result.envelope.outcomes[0].answer.selectedOptionId, "billing", id);
+      observations.push({
+        id,
+        calls: sent.length,
+        projection: projected(result),
+      });
+    }
+  }
   const jevControl = providerControls.systemone;
   const controls = [jevControl, providerControls.decisions, control];
   const [jev, openai, liquidTarget] = controls.map((entry, i) =>

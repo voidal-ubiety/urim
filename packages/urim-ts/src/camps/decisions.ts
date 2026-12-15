@@ -6,8 +6,7 @@ import { UrimError } from "../errors.ts";
 import type { Definition, Question, QuestionType, Tier } from "../types.ts";
 import {
   argmax,
-  binaryConfidence,
-  binaryLabel,
+  binaryAnswer,
   isRecord,
   nonconformant,
   num,
@@ -15,7 +14,7 @@ import {
   type Decoded,
   type DecodeOptions,
   type RawAnswer,
-  vendorConfidence,
+  nativeAnswer,
 } from "./shared.ts";
 
 import { validateNativeAnswers } from "./validation.ts";
@@ -59,41 +58,16 @@ const decodeOne = (
   sentinel: boolean,
 ): RawAnswer | undefined => {
   switch (a["type"]) {
-    case "predicate": {
-      const p = num(a["probability"]);
-      if (p === null) return undefined;
-      // Confidence: the normalized binary formula applied client-side (OpenAI returns none for predicates).
-      return {
-        name,
-        label: binaryLabel(p),
-        confidence: binaryConfidence(p),
-        nativeValue: p,
-        nativeConfidence: null,
-        confidenceSource: "urim_derived",
-      };
-    }
-    case "choice": // a boolean choice never equals a string label, so it falls out as nonconformant
-      return {
-        name,
-        label: a["choice"],
-        confidence: vendorConfidence(a, sentinel),
-        nativeValue: a["choice"],
-        nativeConfidence: a["confidence"],
-        confidenceSource: "native",
-      };
+    case "predicate":
+      return binaryAnswer(name, a["probability"]);
+    case "choice":
+      return nativeAnswer(name, a, a["choice"], a["choice"], sentinel);
     case "score": {
       const probs = Array.isArray(a["probabilities"]) ? a["probabilities"].filter(isRecord) : [];
       const labels = Object.keys(q.options);
       const ps = labels.map((label) => num(probs.find((p) => p["label"] === label)?.["probability"]) ?? -1);
       const label = ps.every((p) => p < 0) ? undefined : labels[argmax(ps)];
-      return {
-        name,
-        label,
-        confidence: vendorConfidence(a, sentinel),
-        nativeValue: a["score"],
-        nativeConfidence: a["confidence"],
-        confidenceSource: "native",
-      };
+      return nativeAnswer(name, a, label, a["score"], sentinel);
     }
     default:
       return undefined;

@@ -20,16 +20,19 @@ from urllib.parse import urlsplit
 
 from .canonical import canonicalize, sha256
 from .classify import classify_vendor_reply
-from .decision_types import CompiledRequestV2
+from .decision_types import CompiledRequest
 from .descriptors import (
     DESCRIPTORS,
     GENERIC_ERRORS,
     MICROSOFT_DECISIONS_PATH,
     AuthSpec,
     Descriptor,
+    Provider,
     cloudflare_clef_endpoint,
     header,
+    inactive_model_reason,
     is_cloudflare_clef_scope,
+    is_fastino_glide_scope,
     is_gemini_decisions_scope,
     is_microsoft_decisions_scope,
     microsoft_decisions_endpoint,
@@ -37,9 +40,10 @@ from .descriptors import (
 from .errors import ErrorType, UrimError
 from .jsonfmt import stringify
 from .lock import descriptor_content_hash
+from .recorded_transport import RecordedTransport
 from .testing import SendIO
 from .types import WireReply, WireRequest
-from .wire_json import MAX_RESPONSE_BYTES_V2, json_media_v2, parse_json_body_v2
+from .wire_json import MAX_RESPONSE_BYTES, is_json_media, parse_json_body
 
 
 def _reject_constant(name: str) -> Any:
@@ -114,7 +118,7 @@ class HttpAdapter:
     async def send(self, req: WireRequest, io: SendIO) -> WireReply:
         return await self._send(req, io)
 
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
         w = compiled.wire
         return await self._send(
             WireRequest(
@@ -131,6 +135,10 @@ class HttpAdapter:
     async def _send(self, req: WireRequest, io: SendIO, extra: dict[str, str] | None = None) -> WireReply:
         if io.cancel is not None and io.cancel.is_set():
             raise UrimError("cancelled", "aborted before send", tier=req.tier_id)
+        if type(io.http) is not RecordedTransport and isinstance(req.body, Mapping):
+            model = req.body.get("model")
+            if isinstance(model, str) and (reason := inactive_model_reason(self.provider, model)):
+                raise UrimError("invalid_definition", reason, tier=req.tier_id)
         if io.credential == "":
             raise UrimError("auth", f"missing credential: set {self.credential_env}", tier=req.tier_id)
         if (
@@ -163,16 +171,16 @@ class HttpAdapter:
                     ) as response:
                         res = response
                         body = None
-                        if json_media_v2(res.headers.get("content-type")):
+                        if is_json_media(res.headers.get("content-type")):
                             data = bytearray()
                             async for chunk in res.aiter_bytes():
                                 if io.cancel is not None and io.cancel.is_set():
                                     raise UrimError("cancelled", "transport cancelled", tier=req.tier_id)
-                                if len(chunk) > MAX_RESPONSE_BYTES_V2 - len(data):
+                                if len(chunk) > MAX_RESPONSE_BYTES - len(data):
                                     break
                                 data.extend(chunk)
                             else:
-                                body = parse_json_body_v2(data, res.headers.get("content-type"))
+                                body = parse_json_body(data, res.headers.get("content-type"))
                         if io.cancel is not None and io.cancel.is_set():
                             raise UrimError("cancelled", "transport cancelled", tier=req.tier_id)
                         return WireReply(
@@ -220,7 +228,7 @@ class HttpAdapter:
             body = (
                 _read_body(text)
                 if extra is None
-                else parse_json_body_v2(
+                else parse_json_body(
                     res.content if hasattr(res, "content") else text.encode("utf-8"), res.headers.get("content-type")
                 )
             )
@@ -269,7 +277,7 @@ class GeminiDecisionsAdapter:
     def revision(self) -> str:
         return self._transport.revision + "/gemini-json-text-1"
 
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
         if (
             not is_gemini_decisions_scope(
                 self.provider, compiled.request.model, compiled.wire.url, compiled.api_version
@@ -302,6 +310,40 @@ def _scoped_system_one_body(body: Any, model: str) -> bool:
 
 
 @dataclass(frozen=True)
+class FastinoGlideAdapter:
+    _transport: HttpAdapter
+    provider: Literal["fastino"] = field(default="fastino", init=False)
+    credential_env: str = field(default="FASTINO_API_KEY", init=False)
+
+    @property
+    def revision(self) -> str:
+        return self._transport.revision + "/glide-choice-1"
+
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
+        request, wire = compiled.request, compiled.wire
+        if (
+            wire.path != "/v1/systemone"
+            or wire.camp != "systemone"
+            or request.family != "systemone"
+            or not is_fastino_glide_scope(
+                request.model, wire.url, compiled.api_version, wire.headers, request.questions
+            )
+            or not _scoped_system_one_body(wire.body, request.model)
+        ):
+            raise UrimError("invalid_definition", "Expected a hosted Fastino GLiDE Choice request", tier=wire.tier_id)
+        questions = wire.body["questions"]
+        native = questions.get(request.questions[0].id)
+        if len(questions) != 1 or not isinstance(native, Mapping) or native.get("type") != "choice":
+            raise UrimError("invalid_definition", "Expected one GLiDE Choice question", tier=wire.tier_id)
+        return await self._transport.send_compiled(compiled, io)
+
+
+def fastino_glide() -> FastinoGlideAdapter:
+    """Opt in to hosted GLiDE for a single text Choice."""
+    return FastinoGlideAdapter(http_adapter(DESCRIPTORS[Provider.FASTINO]))
+
+
+@dataclass(frozen=True)
 class CloudflareClefAdapter:
     endpoint: str
     _transport: HttpAdapter
@@ -312,7 +354,7 @@ class CloudflareClefAdapter:
     def revision(self) -> str:
         return self._transport.revision + "/clef-flash-rest-1"
 
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
         request, wire = compiled.request, compiled.wire
         if (
             wire.url != self.endpoint
@@ -365,7 +407,7 @@ class MicrosoftDecisionsAdapter:
         scope = {"deployment": self._deployment, "refresh": self._get_token is not None}
         return self._transport.revision + "/foundry-1/" + sha256(canonicalize(scope))
 
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
         request, wire = compiled.request, compiled.wire
         if (
             wire.url != self.endpoint
@@ -506,14 +548,14 @@ def _read_sagemaker_body(stream: Any, media: str | None) -> Any:
     if not callable(getattr(stream, "read", None)) or not callable(getattr(stream, "close", None)):
         return None
     try:
-        if not json_media_v2(media):
+        if not is_json_media(media):
             return None
         data = bytearray()
-        while chunk := stream.read(min(65536, MAX_RESPONSE_BYTES_V2 - len(data) + 1)):
-            if not isinstance(chunk, bytes) or len(chunk) > MAX_RESPONSE_BYTES_V2 - len(data):
+        while chunk := stream.read(min(65536, MAX_RESPONSE_BYTES - len(data) + 1)):
+            if not isinstance(chunk, bytes) or len(chunk) > MAX_RESPONSE_BYTES - len(data):
                 return None
             data.extend(chunk)
-        return parse_json_body_v2(data, media)
+        return parse_json_body(data, media)
     finally:
         with suppress(Exception):
             stream.close()
@@ -529,7 +571,7 @@ class SageMakerDeciderAdapter:
     provider: Literal["aws"] = field(default="aws", init=False)
     credential_env: None = field(default=None, init=False)
 
-    async def send_compiled(self, compiled: CompiledRequestV2, io: SendIO) -> WireReply:
+    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
         wire, request = compiled.wire, compiled.request
         if (
             wire.url != self.endpoint

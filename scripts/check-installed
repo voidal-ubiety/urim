@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build once. Install the archives in fresh consumer environments outside the checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root="$PWD"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+out="${1:-$work/artifacts}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+ts="$root/packages/urim-ts"
+samples="$root/packages/conformance"
+unset NODE_OPTIONS PYTHONPATH PYTHONHOME
+(cd "$ts" && npm pack --silent --pack-destination "$out")
+# Build the wheel from an unpacked sdist so a local build/lib cannot contribute stale modules.
+uv build --sdist --out-dir "$work/source" packages/urim-py
+uv build --wheel --out-dir "$out" "$work"/source/urim-*.tar.gz
+python3 scripts/check-wheel.py packages/urim-py/src/urim "$out"/urim-*.whl
+cp "$work"/source/urim-*.tar.gz "$out/"
+
+cd "$work"
+printf '%s\n' '{"type":"module","private":true}' > package.json
+npm install --ignore-scripts --no-audit --no-fund "$out"/voidal-ubiety-urim-*.tgz
+cli="$work/node_modules/.bin/urim"
+cp "$ts/test/fixtures/registry.example.json" registry.json
+cp "$samples"/first{_user.py,-user.mts} "$samples/checked-types.mts" "$samples/checked_types.py" .
+cp "$samples"/fastino{-glide.mts,-glide.json,_glide.py} .
+"$cli" providers --registry registry.json --out providers.ts
+"$ts/node_modules/.bin/tsc" --strict --target ES2022 --module NodeNext \
+  --typeRoots "$ts/node_modules/@types" --types node first-user.mts providers.ts checked-types.mts fastino-glide.mts
+node first-user.mjs
+node fastino-glide.mjs
+node --input-type=module -e 'import { FakeSystemOne } from "./providers.js"; if (FakeSystemOne.Jev_1_14_0.model !== "jev") process.exit(1)'
+for unused in fit fit-math providers.generated; do
+  test ! -f "node_modules/@voidal-ubiety/urim/dist/src/$unused.js"
+done
+cp -R "$samples/recorded" node-replay
+(cd node-replay && python3 check.py "$cli" decision.mjs)
+
+for version in 3.11 3.13; do
+  uv venv --python "$version" "py$version"
+  bin="$work/py$version/bin"
+  uv pip install --python "$bin/python" "$out"/urim-*.whl httpx mypy
+  "$bin/python" first_user.py
+  "$bin/python" fastino_glide.py
+  "$bin/mypy" --strict first_user.py checked_types.py fastino_glide.py
+  "$bin/python" "$samples/cli.py" "$cli" "$bin/urim"
+  "$bin/urim" providers --registry registry.json --out providers.py
+  "$bin/python" -c 'from providers import FakeSystemOne; assert FakeSystemOne.Jev_1_14_0.model == "jev"'
+  cp -R "$samples/recorded" "replay$version"
+  (cd "replay$version" && "$bin/python" check.py "$bin/urim" decision.py)
+done

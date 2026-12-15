@@ -14,7 +14,7 @@ const reply = (body: unknown) => ({
   latencyMs: 1,
 });
 const golden = JSON.parse(
-  readFileSync(new URL("./golden/envelope.v1.example.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./golden/envelope.example.json", import.meta.url), "utf8"),
 ) as Record<string, any>;
 
 test("OpenAI predicate confidence is urim_derived; OpenAI score confidence is native", () => {
@@ -96,4 +96,13 @@ test("readEnvelope rejects an unknown confidenceSource value", () => {
     page: { ...golden["answers"]["page"], confidenceSource: "guessed" },
   };
   assert.ok(!readEnvelope({ ...golden, answers }).ok);
+});
+
+test("native projection keeps zero separate from the unavailable sentinel", async () => {
+  const { nativeAnswer, binaryAnswer } = await import("../src/camps/shared.ts");
+  const answer = { confidence: 0, probabilities: {} };
+  assert.equal(nativeAnswer("team", answer, "billing", "billing", false).confidence, 0);
+  assert.equal(nativeAnswer("team", answer, "billing", "billing", true).confidence, null);
+  assert.equal(binaryAnswer("open", 0.5)?.confidence, 0);
+  assert.equal(binaryAnswer("open", 0.5)?.nativeConfidence, null);
 });

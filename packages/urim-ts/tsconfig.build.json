@@ -4,5 +4,6 @@
     "noEmit": false, "allowImportingTsExtensions": false, "rewriteRelativeImportExtensions": true,
     "declaration": true, "outDir": "dist", "rootDir": ".", "sourceMap": false
   },
-  "include": ["src", "bin"]
+  "include": ["src", "bin"],
+  "exclude": ["src/fit.ts", "src/fit-math.ts", "src/providers.generated.ts"]
 }

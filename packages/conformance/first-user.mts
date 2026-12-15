@@ -131,12 +131,6 @@ assert.ok(rejected.error.message);
 assert.equal(readAnswer(rejected, team), undefined);
 assert.equal(rejected.attempts.length, 1);
 assert.equal(sends, 2);
-console.log("billing 1; auth 401 1");
-
-if (false) {
-  // @ts-expect-error The SDK no longer publishes a second authored question type.
-  type RemovedQuestion = import("@voidal-ubiety/urim").QuestionV2;
-  // @ts-expect-error An ordered decision cannot declare ordinal levels on a choice.
-  defineDecision({ ...definition, questions: [{ ...team, levels: team.options }] });
-  void (undefined as RemovedQuestion | undefined);
-}
+console.log(
+  `${queue} ${result.attempts.length}; ${rejected.error.type} ${rejected.error.status} ${rejected.attempts.length}`,
+);

@@ -1,21 +1,21 @@
 import { defineOrderedDecision, type OrderedDefinition } from "./decision-definition.ts";
 import type { DecisionResult, ExecutionPlan } from "./decision-types.ts";
 import { ErrorCode, invalidDefinition, UrimError } from "./errors.ts";
-import type { ChoiceQuestion } from "./question.ts";
+import type { Choice } from "./question.ts";
 import { OutcomeStatus, QuestionKind } from "./vocabulary.ts";
 import { isRecord } from "./camps/shared.ts";
 
 type Child<Disposition extends string> = FlowBranch<string, Disposition> | Disposition;
 
 export class FlowBranch<Answer extends string, Disposition extends string> {
-  readonly question: ChoiceQuestion<Answer>;
+  readonly question: Choice<Answer>;
   readonly cases: Readonly<Record<Answer, Child<Disposition>>>;
 
   constructor({
     question,
     cases,
   }: {
-    readonly question: ChoiceQuestion<Answer>;
+    readonly question: Choice<Answer>;
     readonly cases: Readonly<Record<NoInfer<Answer>, Child<Disposition>>>;
   }) {
     this.question = question;
@@ -54,7 +54,7 @@ export class DecisionFlow<Input, D extends string> {
 
   constructor({ start, requiredNativeConfidence = [], ...spec }: FlowSpec<Input, D>) {
     if (!(start instanceof FlowBranch)) invalidFlow("expected a starting branch");
-    const questions: ChoiceQuestion[] = [];
+    const questions: Choice[] = [];
     const graph = new Map<string, ReadonlyMap<string, Edge<D>>>();
     const seen = new Set<FlowBranch<string, D>>();
     const active = new Set<FlowBranch<string, D>>();

@@ -7,25 +7,26 @@
 
 Ask a yes/no, choice, or score question about application data. Urim runs the decision through your configured model tiers and returns the answer, its confidence, and the tier that served it.
 
-## Explore the current SDK source
-
-Follow the same support-ticket decision in [TypeScript](packages/conformance/first-user.mts) and [Python](packages/conformance/first_user.py). Each example defines its own support queues, selects `Billing` from a scripted reply, and shows what the caller receives when authentication fails.
-
-| What to read | TypeScript | Python |
-| --- | --- | --- |
-| Public SDK exports | [index.ts](packages/urim-ts/src/index.ts) | [__init__.py](packages/urim-py/src/urim/__init__.py) |
-| Routing policy, including initial selection and fallback | [routing-policy.ts](packages/urim-ts/src/routing-policy.ts) | [routing.py](packages/urim-py/src/urim/routing.py) |
-
-## Install the evaluation alpha
-
-These commands target the evaluation alpha once it is available in the registries.
+## Install the published alpha.1
 
 | SDK | Install | Guide |
 | --- | --- | --- |
 | TypeScript · Node.js 23.6+ | `npm install @voidal-ubiety/urim@0.1.0-alpha.1` | [TypeScript](packages/urim-ts/README.md) |
-| Python · 3.11+ | `python -m pip install urim==0.1.0a1` | [Python](packages/urim-py/README.md) |
+| Python · 3.11+ | `python -m pip install "urim[httpx]==0.1.0a1"` | [Python](packages/urim-py/README.md) |
 
-The linked examples run with scripted replies. Both print `billing 1; auth 401 1`: one request selected Billing, then a separate request stopped at HTTP 401. The evaluation covers Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions with offline fixtures. Live access depends on your provider account.
+Try the [TypeScript](packages/conformance/first-user.mts) or [Python](packages/conformance/first_user.py) ticket router without an API key. Both print `billing 1; auth 401 1`. The first scripted request selects Billing. The second stops at HTTP 401.
+
+## Preview alpha.2 from source
+
+Alpha.2 is unpublished. Try [`urim eval compare`](packages/CLI-EVAL.md#replay-a-support-ticket) with the source builds (`0.1.0-alpha.2` and `0.1.0a2`). The published CLI includes `providers`.
+
+The source builds also add [`Choice`, `Noul` and `Score`](packages/DECISIONS.md#question-types) and native image input.
+
+| Source guide | TypeScript | Python |
+| --- | --- | --- |
+| Choose a model | [decisionModels](packages/urim-ts/README.md#choose-a-model) | [decision_models](packages/urim-py/README.md#choose-a-model) |
+| Public SDK exports | [index.ts](packages/urim-ts/src/index.ts) | [__init__.py](packages/urim-py/src/urim/__init__.py) |
+| Routing and fallback | [routing-policy.ts](packages/urim-ts/src/routing-policy.ts) | [routing.py](packages/urim-py/src/urim/routing.py) |
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0 license](LICENSE)
 

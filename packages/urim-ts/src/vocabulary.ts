@@ -1,10 +1,19 @@
 // Named values for closed SDK vocabularies. Wire values also remain valid.
 
-export const QuestionKind = Object.freeze({
+const kinds = {
   Binary: "binary",
   Choice: "choice",
   Ordinal: "ordinal",
-} as const);
+  Noul: "binary",
+  Score: "ordinal",
+} as const;
+
+// Existing capability profiles enumerate exactly three distinct portable kinds.
+Object.defineProperties(kinds, {
+  Noul: { enumerable: false },
+  Score: { enumerable: false },
+});
+export const QuestionKind = Object.freeze(kinds);
 
 export const OutcomeStatus = Object.freeze({
   Answered: "answered",
@@ -69,7 +78,7 @@ export const ConfidenceOrigin = Object.freeze({
   UrimDerived: "urim_derived",
 } as const);
 
-export const ConfidenceFormulaV2 = Object.freeze({
+export const DecisionConfidenceFormula = Object.freeze({
   ProviderUnspecified: "provider_unspecified",
   BinaryMarginV1: "binary_margin_v1",
 } as const);

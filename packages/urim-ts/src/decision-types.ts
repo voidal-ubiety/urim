@@ -1,14 +1,14 @@
-/** Opt-in portable response types. RequestV2 is a compiled view, not an authoring/dispatch API. */
+/** Portable outcomes and the normalized request used to correlate provider replies. */
 import type { Attempt, Camp, Envelope, WireRequest, PriceTable } from "./types.ts";
 import type { Question } from "./question.ts";
 import type { ErrorCode, ErrorType, FailureReason, Issue } from "./errors.ts";
 import type { CapabilityProfileVersion, RequestAdapterRevision } from "./vocabulary.ts";
-export type JsonV2 =
-  null | boolean | number | string | readonly JsonV2[] | { readonly [key: string]: JsonV2 };
-export type RequestV2 = {
+export type JsonValue =
+  null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+export type DecisionRequest = {
   readonly family: "systemone" | "decisions";
   readonly model: string;
-  readonly state: { readonly [key: string]: JsonV2 };
+  readonly state: { readonly [key: string]: JsonValue };
   readonly questions: readonly Question[];
   readonly acceptance: "strict" | "partial";
   readonly captureRaw: boolean;
@@ -33,8 +33,8 @@ export type CapabilityProfile = {
   readonly maxOrdinalLevels: number | null;
   readonly sources: readonly string[];
 };
-export type CompiledRequestV2 = {
-  readonly request: RequestV2;
+export type CompiledRequest = {
+  readonly request: DecisionRequest;
   readonly wire: WireRequest & { readonly headers: Readonly<Record<string, string>> };
   readonly capability: {
     readonly id: string;
@@ -43,26 +43,26 @@ export type CompiledRequestV2 = {
   };
   readonly apiVersion: string | null;
 };
-export type CompileResultV2 =
+export type CompileResult =
   | {
       readonly ok: true;
-      readonly compiled: CompiledRequestV2;
+      readonly compiled: CompiledRequest;
       readonly error: null;
     }
   | {
       readonly ok: false;
       readonly compiled: null;
-      readonly error: ErrorV2;
+      readonly error: DecisionError;
     };
-export type ConfidenceV2 = {
+export type DecisionConfidence = {
   readonly value: number | null;
   readonly source: "native" | "urim_derived" | null;
   readonly formula: "provider_unspecified" | "binary_margin_v1" | null;
   readonly nativeValue: number | null;
 };
-export type DistributionV2 = readonly { readonly optionId: string; readonly probability: number }[];
-type AnswerBase = { readonly confidence: ConfidenceV2; readonly distribution: DistributionV2 | null };
-export type AnswerV2 =
+export type Distribution = readonly { readonly optionId: string; readonly probability: number }[];
+type AnswerBase = { readonly confidence: DecisionConfidence; readonly distribution: Distribution | null };
+export type PortableAnswer =
   | (AnswerBase & {
       readonly kind: "binary";
       readonly nativeValue: number;
@@ -83,7 +83,7 @@ export type QuestionOutcome =
   | {
       readonly id: string;
       readonly status: "answered";
-      readonly answer: AnswerV2;
+      readonly answer: PortableAnswer;
     }
   | {
       readonly id: string;
@@ -94,13 +94,13 @@ export type QuestionOutcome =
       readonly id: string;
       readonly status: "abstained";
       readonly reason: "quality_threshold";
-      readonly answer: AnswerV2;
+      readonly answer: PortableAnswer;
     };
-export type AcceptanceV2 =
+export type DecisionAcceptance =
   | { readonly mode: "strict"; readonly status: "accepted" | "rejected" }
   | { readonly mode: "partial"; readonly status: "accepted" | "partial" | "rejected" };
-export type ProjectionV2 = {
-  readonly acceptance: AcceptanceV2;
+export type DecisionProjection = {
+  readonly acceptance: DecisionAcceptance;
   readonly outcomes: readonly QuestionOutcome[];
   readonly modelIdentity: {
     readonly requested: string;
@@ -113,13 +113,13 @@ export type DecisionEnvelope = Omit<
   Envelope,
   "envelope" | "answers" | "interpretFailed" | "attempts" | "fallback"
 > &
-  Omit<ProjectionV2, "usage"> & {
-    readonly attempts: readonly AttemptV2[];
-    readonly fallback: FallbackV2 | null;
+  Omit<DecisionProjection, "usage"> & {
+    readonly attempts: readonly DecisionAttempt[];
+    readonly fallback: DecisionFallback | null;
     readonly envelope: "urim/2";
   };
 /** Portable error data; the existing UrimError class and V1 retry registry are unchanged. */
-export type ErrorV2 = {
+export type DecisionError = {
   readonly type: ErrorCode;
   readonly message: string;
   readonly tier?: string;
@@ -133,20 +133,20 @@ type DecodedBase = {
   readonly requestId: string | null;
   readonly raw?: unknown;
 };
-export type DecodedReplyV2 = DecodedBase &
+export type DecodedReply = DecodedBase &
   (
     | {
         readonly ok: true;
-        readonly projection: ProjectionV2;
+        readonly projection: DecisionProjection;
         readonly error: null;
       }
     | {
         readonly ok: false;
-        readonly projection: ProjectionV2 | null;
-        readonly error: ErrorV2;
+        readonly projection: DecisionProjection | null;
+        readonly error: DecisionError;
       }
   );
-export type RoutingTraceV2 = {
+export type RoutingTrace = {
   readonly ruleId: string | null;
   readonly primaryTierId: string | null;
   readonly skipped: readonly {
@@ -155,7 +155,7 @@ export type RoutingTraceV2 = {
     readonly message?: string;
   }[];
 };
-export type DecisionResult = { readonly routing?: RoutingTraceV2 } & (
+export type DecisionResult = { readonly routing?: RoutingTrace } & (
   | {
       readonly ok: true;
       readonly envelope: DecisionEnvelope & {
@@ -164,54 +164,54 @@ export type DecisionResult = { readonly routing?: RoutingTraceV2 } & (
           | { readonly mode: "partial"; readonly status: "accepted" | "partial" };
       };
       readonly error: null;
-      readonly attempts: readonly AttemptV2[];
+      readonly attempts: readonly DecisionAttempt[];
     }
   | {
       readonly ok: false;
       readonly envelope:
         | (DecisionEnvelope & {
-            readonly acceptance: { readonly mode: RequestV2["acceptance"]; readonly status: "rejected" };
+            readonly acceptance: { readonly mode: DecisionRequest["acceptance"]; readonly status: "rejected" };
           })
         | null;
-      readonly error: ErrorV2;
-      readonly attempts: readonly AttemptV2[];
+      readonly error: DecisionError;
+      readonly attempts: readonly DecisionAttempt[];
     }
 );
 
-/** V2-only execution data; V1 error/retry contracts remain unchanged. */
-export type MetricCutoffV2 = {
+/** Execution metrics for ordered questions. */
+export type MetricCutoff = {
   readonly questionId: string;
   readonly metric: "native_confidence" | "binary_margin_v1";
   readonly cutoff: number | null;
 };
-export type MetricAssessmentV2 = MetricCutoffV2 & {
+export type MetricAssessment = MetricCutoff & {
   readonly value: number | null;
   readonly passes: boolean;
   readonly reason: "no_cutoff" | "passed" | "below_cutoff" | "metric_unavailable";
 };
-export type AttemptV2 = Omit<Attempt, "outcome"> & {
+export type DecisionAttempt = Omit<Attempt, "outcome"> & {
   readonly outcome: Attempt["outcome"] | "acceptance_failed" | "skipped_unsupported";
-  readonly assessments?: readonly MetricAssessmentV2[];
-  readonly projection?: ProjectionV2;
-  readonly error?: ErrorV2;
-  readonly cost?: CostTraceV2;
-  readonly timing?: TimingV2;
-  readonly capability?: CompiledRequestV2["capability"];
+  readonly assessments?: readonly MetricAssessment[];
+  readonly projection?: DecisionProjection;
+  readonly error?: DecisionError;
+  readonly cost?: CostTrace;
+  readonly timing?: DecisionTiming;
+  readonly capability?: CompiledRequest["capability"];
 };
-export type FallbackV2 = {
+export type DecisionFallback = {
   readonly from: string;
   readonly reason: ErrorType | "acceptance_failed" | "unsupported";
   readonly attempts: number;
 };
 
 /** Amounts are canonical nonnegative decimal strings in major currency units, never provider bill caps. */
-export type CostPolicyV2 = {
+export type CostPolicy = {
   readonly mode: "per_attempt_estimate" | "total_estimated_exposure";
   readonly maxCost: number;
   readonly currency: string;
   readonly prices?: PriceTable | null;
 };
-export type CostEstimateV2 = {
+export type DecisionCostEstimate = {
   readonly estimate: string | null;
   readonly source: "per_call" | "estimated_pre_call" | null;
   readonly reason: "missing_price" | "currency_mismatch" | "unknown_input_price" | null;
@@ -223,8 +223,8 @@ export type CostEstimateV2 = {
   readonly priceSource: string | null;
   readonly inputBytes: number | null;
 };
-export type CostTraceV2 = CostEstimateV2 & {
-  readonly mode: CostPolicyV2["mode"];
+export type CostTrace = DecisionCostEstimate & {
+  readonly mode: CostPolicy["mode"];
   readonly currency: string;
   readonly limit: string;
   readonly reservedBefore: string;
@@ -233,7 +233,7 @@ export type CostTraceV2 = CostEstimateV2 & {
   readonly unknownAfter: number;
   readonly billing: "unknown" | "not_dispatched";
 };
-export type TimingV2 = {
+export type DecisionTiming = {
   readonly allocationMs: number | null;
   readonly totalRemainingMs: number | null;
   readonly effectiveTimeoutMs: number | null;
@@ -245,11 +245,11 @@ export type PlanStep = {
   readonly tier: string;
   readonly action: "call" | "skip_budget" | "stop_budget" | "skip_unsupported";
   readonly timeoutMs: number | null;
-  readonly cost?: CostTraceV2;
-  readonly error?: ErrorV2;
+  readonly cost?: CostTrace;
+  readonly error?: DecisionError;
   readonly onFailure?: readonly FailureBranch[];
 };
-export type ExecutionPlan = { readonly routing?: RoutingTraceV2 } & (
+export type ExecutionPlan = { readonly routing?: RoutingTrace } & (
   | {
       readonly ok: true;
       readonly contract: string;
@@ -257,5 +257,5 @@ export type ExecutionPlan = { readonly routing?: RoutingTraceV2 } & (
       readonly assumption: "all_reached_attempts_fall_back" | "conditional_on_attempt_failure";
       readonly steps: readonly PlanStep[];
     }
-  | { readonly ok: false; readonly error: ErrorV2 }
+  | { readonly ok: false; readonly error: DecisionError }
 );

@@ -1,20 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as urim from "../src/index.ts";
-// @ts-expect-error The V2 lock data has one public type name: ExecutionLock.
-import type { LockV2 } from "../src/index.ts";
 
 import { runFit } from "../src/fit.ts";
 import { JEV, triage } from "./fixtures.ts";
-export type RetiredLockImport = LockV2;
 const legacy = urim.defineDecision({
   ...triage,
   tiers: [JEV],
   thresholds: {},
 } as any);
-test("explicit V2 emit/lock API exists separately from legacy formats", () => {
-  assert.equal(typeof (urim as any).emitV2, "function");
-  assert.equal(typeof (urim as any).createExecutionLock, "function");
+test("explicit ordered emit/lock API exists separately from legacy formats", () => {
+  assert.equal(typeof urim.emitExecution, "function");
+  assert.equal(typeof urim.createExecutionLock, "function");
 });
 test("V1 prod rejects a deliberately wrong nonnull descriptor pin", () => {
   const lock: urim.Lock = {
@@ -54,10 +51,10 @@ test("fit binds a descriptor that is actually in the registry", async () => {
 });
 import { identityFixture } from "./identity-fixture.ts";
 import { readFileSync } from "node:fs";
-const prod = (s: ReturnType<typeof identityFixture>, extra: Partial<urim.ClientDepsV2> = {}) => {
+const prod = (s: ReturnType<typeof identityFixture>, extra: Partial<urim.PolicyClientOptions> = {}) => {
   const deps = { ...s.deps, ...extra };
-  const lock = urim.createExecutionLock(urim.createClientV2(deps).emit(s.definition, s.policy));
-  return urim.createClientV2({
+  const lock = urim.createExecutionLock(urim.createPolicyClient(deps).emit(s.definition, s.policy));
+  return urim.createPolicyClient({
     ...deps,
     mode: "prod",
     registrations: [
@@ -76,7 +73,7 @@ for (const c of versionCases.cases)
   for (const location of ["outer", "inner", "both"])
     test(`portable lock numeric versions: ${c.id}/${location}`, () => {
       const s = identityFixture(),
-        emitted = urim.createClientV2(s.deps).emit(s.definition, s.policy);
+        emitted = urim.createPolicyClient(s.deps).emit(s.definition, s.policy);
       const expected = urim.serializeExecutionLock(urim.createExecutionLock(emitted));
       const value = JSON.parse(expected),
         version = JSON.parse(c.jsonLiteral);
@@ -95,7 +92,7 @@ for (const c of versionCases.cases)
     });
 test("descriptive lock APIs preserve versioned parsing and identity validation", () => {
   const fixture = identityFixture();
-  const emitted = urim.createClientV2(fixture.deps).emit(fixture.definition, fixture.policy);
+  const emitted = urim.createPolicyClient(fixture.deps).emit(fixture.definition, fixture.policy);
   const archive = JSON.parse(
     readFileSync(new URL("../../shared-fixtures/identity.vectors.json", import.meta.url), "utf8"),
   );
@@ -110,7 +107,7 @@ test("descriptive lock APIs preserve versioned parsing and identity validation",
   urim.validateExecutionLock(lock, emitted);
 
   const changed = urim
-    .createClientV2({ ...fixture.deps, hookIds: { input: "fixture/input-2" } })
+    .createPolicyClient({ ...fixture.deps, hookIds: { input: "fixture/input-2" } })
     .emit(fixture.definition, fixture.policy);
   assert.throws(() => urim.validateExecutionLock(lock, changed), { type: "lock_violation" });
   assert.equal(urim.parseLock(raw).ok, false);
@@ -123,27 +120,27 @@ test("descriptive lock APIs preserve versioned parsing and identity validation",
   }
   assert.equal(fixture.calls.length, 0);
 });
-test("V2 emission and lock bytes match a portable cross-port fixture; array order stays significant", () => {
+test("Execution document and lock bytes match a portable cross-port fixture; array order stays significant", () => {
   const s = identityFixture(),
-    emitted = urim.createClientV2(s.deps).emit(s.definition, s.policy);
+    emitted = urim.createPolicyClient(s.deps).emit(s.definition, s.policy);
   const expected = JSON.parse(
     readFileSync(new URL("../../shared-fixtures/identity.vectors.json", import.meta.url), "utf8"),
   );
   assert.equal(emitted.json, expected.json);
   assert.equal(emitted.hash, expected.hash);
   assert.equal(urim.serializeExecutionLock(urim.createExecutionLock(emitted)), expected.lock);
-  const reversed = urim.defineDecisionV2({
+  const reversed = urim.defineResolvedDecision({
     ...s.definition,
     questions: [...s.definition.questions].reverse(),
   });
-  assert.notEqual(urim.createClientV2(s.deps).emit(reversed, s.policy).hash, emitted.hash);
+  assert.notEqual(urim.createPolicyClient(s.deps).emit(reversed, s.policy).hash, emitted.hash);
   assert.equal(s.calls.length, 0);
 });
 test("pure emission does not parse/prepare or send; missing identities remain explicit", () => {
   const s = identityFixture();
   let parses = 0,
     prepares = 0;
-  const d = urim.defineDecisionV2({
+  const d = urim.defineResolvedDecision({
     ...s.definition,
     input: {
       parse() {
@@ -158,7 +155,7 @@ test("pure emission does not parse/prepare or send; missing identities remain ex
     },
   });
   const e = urim
-    .createClientV2({ adapters: [{ ...s.adapter, revision: undefined } as any] })
+    .createPolicyClient({ adapters: [{ ...s.adapter, revision: undefined } as any] })
     .emit(d, s.policy);
   assert.deepEqual(e.limitations, [
     "unbound callback: input",
@@ -176,7 +173,7 @@ test("registered prod dispatches; unregistered/changed policy/hook/adapter fail 
   if (r.ok) {
     assert.equal(r.envelope.modelIdentity.resolved, null);
   }
-  let bad = await c.decide(urim.defineDecisionV2(s.definition), {}, s.policy);
+  let bad = await c.decide(urim.defineResolvedDecision(s.definition), {}, s.policy);
   assert.equal(!bad.ok && bad.error.type, "lock_violation");
   bad = await c.decide(s.definition, {}, { ...s.policy, captureRaw: true });
   assert.equal(!bad.ok && bad.error.type, "lock_violation");
@@ -185,10 +182,10 @@ test("registered prod dispatches; unregistered/changed policy/hook/adapter fail 
   assert.equal(!bad.ok && bad.error.type, "lock_violation");
   assert.equal(s.calls.length, 1);
   const t = identityFixture(),
-    lock = urim.createExecutionLock(urim.createClientV2(t.deps).emit(t.definition, t.policy));
+    lock = urim.createExecutionLock(urim.createPolicyClient(t.deps).emit(t.definition, t.policy));
   assert.throws(
     () =>
-      urim.createClientV2({
+      urim.createPolicyClient({
         ...t.deps,
         hookIds: { input: "other" },
         mode: "prod",
@@ -242,7 +239,7 @@ test("prod deadline may narrow but cannot widen or disable pinned total", async 
 });
 test("corruption/unknown versions/unbound/unknown fields are rejected with typed lock failure", () => {
   const s = identityFixture(),
-    base = urim.createExecutionLock(urim.createClientV2(s.deps).emit(s.definition, s.policy));
+    base = urim.createExecutionLock(urim.createPolicyClient(s.deps).emit(s.definition, s.policy));
   for (const patch of [
     (v: any) => (v.lock = 1),
     (v: any) => (v.execution.urimContract = 3),
@@ -256,7 +253,7 @@ test("corruption/unknown versions/unbound/unknown fields are rejected with typed
     if (v.contract.hash !== "sha256:bad") v.contract.hash = urim.sha256(urim.canonicalize(v.execution));
     assert.equal(urim.parseExecutionLock(v).ok, false);
     assert.throws(
-      () => urim.validateExecutionLock(v, urim.createClientV2(s.deps).emit(s.definition, s.policy)),
+      () => urim.validateExecutionLock(v, urim.createPolicyClient(s.deps).emit(s.definition, s.policy)),
       { type: "lock_violation" },
     );
   }
@@ -264,8 +261,8 @@ test("corruption/unknown versions/unbound/unknown fields are rejected with typed
 test("declared IDs do not pretend to detect callback closure changes", () => {
   const s = identityFixture();
   let value = 1;
-  const d = urim.defineDecisionV2({ ...s.definition, prepare: (x) => ({ x, value }) });
-  const c = urim.createClientV2({
+  const d = urim.defineResolvedDecision({ ...s.definition, prepare: (x) => ({ x, value }) });
+  const c = urim.createPolicyClient({
     ...s.deps,
     hookIds: { input: "fixture/input-1", prepare: "fixture/prep-1" },
   });
@@ -358,7 +355,7 @@ test("V1 nonnull pins are checked again after transport before accepting a reply
 });
 test("policy revisions, quality, cost, timeout and hook IDs all participate in identity", () => {
   const s = identityFixture(),
-    c = urim.createClientV2(s.deps),
+    c = urim.createPolicyClient(s.deps),
     e = c.emit(s.definition, s.policy);
   for (const p of [
     { ...s.policy, on: ["timeout"] },
@@ -404,7 +401,7 @@ test("prototype names are unknown descriptors rather than registry entries", () 
       camp: "systemone",
       questionTypes: ["noul"],
     });
-  const d = urim.defineDecisionV2({ ...s.definition, tiers: [t] });
+  const d = urim.defineResolvedDecision({ ...s.definition, tiers: [t] });
   const p = {
     ...s.policy,
     targets: [
@@ -419,16 +416,16 @@ test("prototype names are unknown descriptors rather than registry entries", () 
       },
     ],
   };
-  const e = urim.createClientV2(s.deps).emit(d, p);
+  const e = urim.createPolicyClient(s.deps).emit(d, p);
   assert.deepEqual(e.limitations, [`unbound descriptor: ${t.id}`]);
   assert.throws(() => urim.createExecutionLock(e), { type: "lock_violation" });
 });
 import { httpAdapter } from "../src/adapters/index.ts";
 import { FAKE_SYSTEMONE, FAKE_ENV } from "./fake-systemone.ts";
-test("older V2 response and HTTP declarations require reviewed lock regeneration", () => {
+test("older response and HTTP declarations require reviewed lock regeneration", () => {
   const s = identityFixture(),
     deps = { ...s.deps, adapters: [httpAdapter(FAKE_SYSTEMONE)] };
-  const emitted = urim.createClientV2(deps).emit(s.definition, s.policy),
+  const emitted = urim.createPolicyClient(deps).emit(s.definition, s.policy),
     base = urim.createExecutionLock(emitted);
   for (const kind of ["response", "transport"]) {
     const old: any = structuredClone(base);
@@ -441,7 +438,7 @@ test("older V2 response and HTTP declarations require reviewed lock regeneration
     old.contract.hash = urim.sha256(urim.canonicalize(old.execution));
     assert.throws(
       () =>
-        urim.createClientV2({
+        urim.createPolicyClient({
           ...deps,
           mode: "prod",
           registrations: [
@@ -463,7 +460,7 @@ test("registered shipped HTTP adapter uses exact compiled scope and keeps rotati
     parses = 0,
     prepares = 0,
     settled = 0;
-  const d = urim.defineDecisionV2({
+  const d = urim.defineResolvedDecision({
     ...s.definition,
     input: {
       parse(value) {
@@ -504,7 +501,7 @@ test("registered shipped HTTP adapter uses exact compiled scope and keeps rotati
       onSettled: "fixture/settled-1",
     },
   };
-  const dev = urim.createClientV2(deps),
+  const dev = urim.createPolicyClient(deps),
     emitted = dev.emit(d, s.policy),
     lock = urim.createExecutionLock(emitted);
   assert.equal(parses + prepares + calls, 0);
@@ -516,13 +513,13 @@ test("registered shipped HTTP adapter uses exact compiled scope and keeps rotati
       lock,
     },
   ];
-  const before = urim.createClientV2({
+  const before = urim.createPolicyClient({
     ...deps,
     mode: "prod",
     registrations,
   });
   env[FAKE_ENV] = "synthetic-credential-2";
-  const after = urim.createClientV2({
+  const after = urim.createPolicyClient({
     ...deps,
     mode: "prod",
     registrations,
@@ -549,4 +546,13 @@ test("pin mutation between admission and adapter entry cannot start transport or
   assert.equal(!r.ok && r.error.type, "lock_violation");
   assert.equal(s.calls.length, 0);
   assert.equal(r.attempts[0]?.timing?.dispatchStarted, false);
+});
+
+test("a matching hash cannot turn a fallback map into a valid execution policy", () => {
+  const { deps, definition, policy } = identityFixture();
+  const emitted = urim.createPolicyClient(deps).emit(definition, policy);
+  const raw = JSON.parse(urim.serializeExecutionLock(urim.createExecutionLock(emitted)));
+  raw.execution.policy.on = { provider_unavailable: false };
+  raw.contract.hash = urim.sha256(urim.canonicalize(raw.execution));
+  assert.equal(urim.parseExecutionLock(raw).ok, false);
 });

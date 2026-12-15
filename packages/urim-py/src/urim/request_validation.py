@@ -1,7 +1,7 @@
 from typing import Any, Literal, NamedTuple
 
 from .boundary import json_name
-from .envelope_reader import json_v2
+from .validation import is_json_value
 
 
 class RequestIssue(NamedTuple):
@@ -9,13 +9,13 @@ class RequestIssue(NamedTuple):
     message: str
 
 
-def request_issue_v2(v: Any) -> RequestIssue | None:
+def decision_request_issue(v: Any) -> RequestIssue | None:
     message = "invalid compiled request JSON/family/model/state"
     if not isinstance(v, dict):
         return RequestIssue("invalid_definition", message)
-    if not json_v2(v):
+    if not is_json_value(v):
         # Validate the state at the same nesting depth it has inside the request.
-        invalid_input = "state" in v and not json_v2({"state": v["state"]})
+        invalid_input = "state" in v and not is_json_value({"state": v["state"]})
         return RequestIssue("invalid_input" if invalid_input else "invalid_definition", message)
     if not isinstance(v.get("state"), dict):
         return RequestIssue("invalid_input", message)

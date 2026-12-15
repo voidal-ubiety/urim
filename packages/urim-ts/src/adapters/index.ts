@@ -1,3 +1,4 @@
+import { isRecordedTransport } from "../recorded-transport.ts";
 import { descriptorContentHash } from "../lock.ts";
 import { canonicalize, sha256 } from "../canonical.ts";
 // A: real HTTP adapters (opt-in: `import { typesafeJev, openaiDecisions } from "@voidal-ubiety/urim/adapters"`).
@@ -6,6 +7,9 @@ import { canonicalize, sha256 } from "../canonical.ts";
 // logged, stored, or placed in any error message. fetch is injected (ClientDeps.fetch) so tests use a mock.
 import {
   DESCRIPTORS,
+  inactiveModelReason,
+  isFastinoGlideScope,
+  Provider,
   MICROSOFT_DECISIONS_PATH,
   cloudflareClefEndpoint,
   header,
@@ -18,11 +22,11 @@ import {
 import { UrimError, type ErrorType } from "../errors.ts";
 import { classifyVendorReply } from "../classify.ts";
 import type { Adapter } from "../testing.ts";
-import type { AdapterV2 } from "../execution.ts";
+import type { DecisionAdapter } from "../execution.ts";
 import { isRecord } from "../camps/shared.ts";
-import type { CompiledRequestV2 } from "../decision-types.ts";
+import type { CompiledRequest } from "../decision-types.ts";
 import type { WireReply } from "../types.ts";
-import { parseJsonBodyV2, readJsonResponseV2 } from "../wire-json.ts";
+import { parseJsonBody, readJsonResponse } from "../wire-json.ts";
 
 const headersOf = (h: Headers): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -75,7 +79,7 @@ const transportType = (cause: unknown): "timeout" | "provider_unavailable" | und
         : undefined;
 };
 
-function bodyForCompiledSend({ request, wire }: CompiledRequestV2): unknown {
+function bodyForCompiledSend({ request, wire }: CompiledRequest): unknown {
   const body = wire.body;
   if (request.family !== "systemone" || !isRecord(body) || !isRecord(body.questions)) return body;
 
@@ -98,7 +102,7 @@ function bodyForCompiledSend({ request, wire }: CompiledRequestV2): unknown {
 }
 
 /** One adapter per descriptor whose URL needs no caller-supplied placeholders. */
-export const httpAdapter = (d: Descriptor): Adapter & AdapterV2 => {
+export const httpAdapter = (d: Descriptor): Adapter & DecisionAdapter => {
   d = structuredClone(d);
   const auth = d.auth[0];
   if (auth === undefined || d.url.includes("{")) {
@@ -114,6 +118,10 @@ export const httpAdapter = (d: Descriptor): Adapter & AdapterV2 => {
     compiled = false,
   ) => {
     if (io.signal.aborted) throw new UrimError("cancelled", "aborted before send", { tier: req.tierId });
+    if (!isRecordedTransport(io.fetch) && isRecord(req.body) && typeof req.body.model === "string") {
+      const reason = inactiveModelReason(d.provider, req.body.model);
+      if (reason) throw new UrimError("invalid_definition", reason, { tier: req.tierId });
+    }
     if (io.credential === "") {
       throw new UrimError("auth", `missing credential: set ${auth.env}`, { tier: req.tierId });
     }
@@ -141,7 +149,7 @@ export const httpAdapter = (d: Descriptor): Adapter & AdapterV2 => {
         body,
         signal: io.signal,
       });
-      parsed = compiled ? await readJsonResponseV2(res) : parseBody(await res.text());
+      parsed = compiled ? await readJsonResponse(res) : parseBody(await res.text());
       if (io.signal.aborted) throw io.signal.reason;
     } catch (cause) {
       let type: ErrorType | undefined = io.signal.aborted ? "cancelled" : transportType(cause);
@@ -190,20 +198,20 @@ export const httpAdapter = (d: Descriptor): Adapter & AdapterV2 => {
     sendCompiled: (compiled, io) => sendCompiled(compiled, io),
   });
   function sendCompiled(
-    compiled: Parameters<AdapterV2["sendCompiled"]>[0],
-    io: Parameters<AdapterV2["sendCompiled"]>[1],
+    compiled: Parameters<DecisionAdapter["sendCompiled"]>[0],
+    io: Parameters<DecisionAdapter["sendCompiled"]>[1],
   ): Promise<WireReply> {
     return send({ ...compiled.wire, body: bodyForCompiledSend(compiled) }, io, compiled.wire.headers, true);
   }
 };
 
 /** TypeSafe Jev, systemone camp. Bearer TYPESAFE_API_KEY -> https://api.typesafe.ai/v1/systemone */
-export const typesafeJev = (): Adapter & AdapterV2 => httpAdapter(DESCRIPTORS["typesafe"]!);
+export const typesafeJev = (): Adapter & DecisionAdapter => httpAdapter(DESCRIPTORS["typesafe"]!);
 /** OpenAI, decisions camp. Bearer OPENAI_API_KEY -> https://api.openai.com/v1/decisions */
-export const openaiDecisions = (): Adapter & AdapterV2 => httpAdapter(DESCRIPTORS["openai"]!);
+export const openaiDecisions = (): Adapter & DecisionAdapter => httpAdapter(DESCRIPTORS["openai"]!);
 
 /** Opt in to the Gemini Decisions profile that serializes JSON object state as text. */
-export function geminiDecisions({ inputMode }: { readonly inputMode: "json-text" }): AdapterV2 {
+export function geminiDecisions({ inputMode }: { readonly inputMode: "json-text" }): DecisionAdapter {
   if (inputMode !== "json-text")
     throw new UrimError("invalid_definition", "Gemini Decisions requires explicit JSON text input");
   const transport = httpAdapter(DESCRIPTORS["google"]!);
@@ -212,7 +220,7 @@ export function geminiDecisions({ inputMode }: { readonly inputMode: "json-text"
     credentialEnv: "GOOGLE_API_KEY",
     fallbackCredentialEnv: "GEMINI_API_KEY",
     revision: transport.revision + "/gemini-json-text-1",
-    sendCompiled(compiled: CompiledRequestV2, io: Parameters<AdapterV2["sendCompiled"]>[1]) {
+    sendCompiled(compiled: CompiledRequest, io: Parameters<DecisionAdapter["sendCompiled"]>[1]) {
       if (
         !isGeminiDecisionsScope("google", compiled.request.model, compiled.wire.url, compiled.apiVersion) ||
         compiled.request.family !== "systemone"
@@ -228,7 +236,10 @@ export function geminiDecisions({ inputMode }: { readonly inputMode: "json-text"
   });
 }
 
-function scopedSystemOneBody(body: unknown, model: string): boolean {
+function scopedSystemOneBody(
+  body: unknown,
+  model: string,
+): body is { questions: Record<string, unknown> } {
   return (
     isRecord(body) &&
     body.model === model &&
@@ -238,12 +249,44 @@ function scopedSystemOneBody(body: unknown, model: string): boolean {
   );
 }
 
+/** Opt in to hosted GLiDE for a single text Choice. */
+export function fastinoGlide(): DecisionAdapter {
+  const transport = httpAdapter(DESCRIPTORS[Provider.Fastino]!);
+  return Object.freeze({
+    provider: transport.provider,
+    credentialEnv: "FASTINO_API_KEY",
+    revision: transport.revision + "/glide-choice-1",
+    sendCompiled(compiled: CompiledRequest, io: Parameters<DecisionAdapter["sendCompiled"]>[1]) {
+      const { request, wire, apiVersion } = compiled;
+      const body = wire.body;
+      const [question] = request.questions;
+      if (
+        wire.path !== "/v1/systemone" ||
+        wire.camp !== "systemone" ||
+        request.family !== "systemone" ||
+        !isFastinoGlideScope(request.model, wire.url, apiVersion, wire.headers, request.questions) ||
+        !scopedSystemOneBody(body, request.model) ||
+        !question
+      ) {
+        throw new UrimError("invalid_definition", "Expected a hosted Fastino GLiDE Choice request", {
+          tier: wire.tierId,
+        });
+      }
+      const native = body.questions[question.id];
+      if (Object.keys(body.questions).length !== 1 || !isRecord(native) || native.type !== "choice") {
+        throw new UrimError("invalid_definition", "Expected one GLiDE Choice question", { tier: wire.tierId });
+      }
+      return transport.sendCompiled(compiled, io);
+    },
+  });
+}
+
 /** Use the account-scoped Workers AI REST endpoint for Clef Flash JSON decisions. */
 export function cloudflareClef({
   accountId,
 }: {
   readonly accountId: string;
-}): AdapterV2 & { readonly endpoint: string } {
+}): DecisionAdapter & { readonly endpoint: string } {
   const endpoint = cloudflareClefEndpoint(accountId);
   if (endpoint === null)
     throw new UrimError(
@@ -257,7 +300,7 @@ export function cloudflareClef({
     credentialEnv: "CLOUDFLARE_AUTH_TOKEN",
     endpoint,
     revision: transport.revision + "/clef-flash-rest-1",
-    sendCompiled(compiled: CompiledRequestV2, io: Parameters<AdapterV2["sendCompiled"]>[1]) {
+    sendCompiled(compiled: CompiledRequest, io: Parameters<DecisionAdapter["sendCompiled"]>[1]) {
       const { request, wire, apiVersion } = compiled;
       if (
         wire.url !== endpoint ||
@@ -304,7 +347,7 @@ export function microsoftDecisions({
   deployment,
   auth = "api-key",
   getToken,
-}: MicrosoftDecisionsOptions): AdapterV2 & { readonly endpoint: string } {
+}: MicrosoftDecisionsOptions): DecisionAdapter & { readonly endpoint: string } {
   const endpoint = microsoftDecisionsEndpoint(resourceEndpoint);
   const descriptor = DESCRIPTORS["microsoft"]!;
   const credential = descriptor.auth.find(
@@ -339,7 +382,7 @@ export function microsoftDecisions({
     endpoint,
     revision,
     ...(getToken === undefined ? { credentialEnv: credential.env } : {}),
-    async sendCompiled(compiled: CompiledRequestV2, io: Parameters<AdapterV2["sendCompiled"]>[1]) {
+    async sendCompiled(compiled: CompiledRequest, io: Parameters<DecisionAdapter["sendCompiled"]>[1]) {
       const { request, wire, apiVersion } = compiled;
       if (
         wire.url !== endpoint ||
@@ -459,7 +502,7 @@ export function sagemakerDecider({
   endpointName,
   deploymentId,
   invokeEndpoint,
-}: SageMakerDeciderOptions): AdapterV2 & { readonly endpoint: string } {
+}: SageMakerDeciderOptions): DecisionAdapter & { readonly endpoint: string } {
   if (
     typeof region !== "string" ||
     !/^[a-z]{2}(?:-[a-z0-9]+)+-[1-9][0-9]*$/.test(region) ||
@@ -484,8 +527,8 @@ export function sagemakerDecider({
     endpoint,
     revision,
     async sendCompiled(
-      compiled: CompiledRequestV2,
-      io: Parameters<AdapterV2["sendCompiled"]>[1],
+      compiled: CompiledRequest,
+      io: Parameters<DecisionAdapter["sendCompiled"]>[1],
     ): Promise<WireReply> {
       const { wire, request, apiVersion } = compiled;
       if (
@@ -533,7 +576,7 @@ export function sagemakerDecider({
       const requestId = awsRequestId(response?.$metadata?.requestId);
       const status = awsStatus(response?.$metadata?.httpStatusCode) ?? 200;
       const media = typeof response?.ContentType === "string" ? response.ContentType : null;
-      const parsed = response?.Body instanceof Uint8Array ? parseJsonBodyV2(response.Body, media) : null;
+      const parsed = response?.Body instanceof Uint8Array ? parseJsonBody(response.Body, media) : null;
       const bodyForScope = isRecord(parsed) && parsed.model !== request.model ? null : parsed;
       return {
         status,

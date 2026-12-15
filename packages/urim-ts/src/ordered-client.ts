@@ -1,8 +1,13 @@
 import { DecisionFlow, type FlowPlan, type FlowResult } from "./decision-flow.ts";
 import type { Question } from "./question.ts";
 import { httpAdapter } from "./adapters/index.ts";
-import { createClientRuntimeV2, type AdapterV2, type ClientDepsV2, type DecideOptionsV2 } from "./execution.ts";
-import { defineDecisionV2, type DefinitionV2, type OrderedDefinition } from "./decision-definition.ts";
+import {
+  createPolicyRuntime,
+  type DecisionAdapter,
+  type PolicyClientOptions,
+  type OrderedDecideOptions,
+} from "./execution.ts";
+import { defineResolvedDecision, type ResolvedDefinition, type OrderedDefinition } from "./decision-definition.ts";
 import { DESCRIPTORS, ORDERED_HTTP_PROVIDERS } from "./descriptors.ts";
 import { tier } from "./define.ts";
 import { ErrorCode, invalidDefinition, UrimError } from "./errors.ts";
@@ -12,14 +17,13 @@ import type { DecisionTelemetry, ObserveDecision } from "./decision-observer.ts"
 import type { DecisionResult, ExecutionPlan } from "./decision-types.ts";
 import { isRecord } from "./camps/shared.ts";
 import { RoutingPolicy } from "./routing-policy.ts";
-import { jsonV2 } from "./envelope-reader.ts";
+import { isJsonValue } from "./validation.ts";
 import { ClientMode } from "./vocabulary.ts";
 
-export type OrderedDecideOptions = DecideOptionsV2;
-export type UrimClientOptions = Omit<ClientDepsV2, "adapters" | "registrations"> & {
+export type UrimClientOptions = Omit<PolicyClientOptions, "adapters" | "registrations"> & {
   readonly routing: RoutingPolicy;
   readonly telemetry?: DecisionTelemetry;
-  readonly adapters?: ClientDepsV2["adapters"];
+  readonly adapters?: PolicyClientOptions["adapters"];
   readonly registrations?: readonly {
     readonly definition: OrderedDefinition<any>;
     readonly lock: ExecutionLock;
@@ -32,14 +36,14 @@ const questionTypes: Record<Question["kind"], QuestionType> = {
   ordinal: "score",
 };
 
-export function defaultOrderedAdapters(): AdapterV2[] {
+export function defaultOrderedAdapters(): DecisionAdapter[] {
   return ORDERED_HTTP_PROVIDERS.map((provider) => httpAdapter(DESCRIPTORS[provider]!));
 }
 
 export function bindOrderedDefinition<I>(
   definition: OrderedDefinition<I>,
   routing: RoutingPolicy,
-): DefinitionV2<I> {
+): ResolvedDefinition<I> {
   const tiers = definition.tiers.map((entry) => {
     if ("id" in entry) return entry;
     const prefix = `${entry.provider}/${entry.model}@`;
@@ -76,21 +80,30 @@ export function bindOrderedDefinition<I>(
       questionTypes: target.capability.questionKinds.map((kind: Question["kind"]) => questionTypes[kind]),
     });
   });
-  return defineDecisionV2({ ...definition, tiers });
+  return defineResolvedDecision({ ...definition, tiers });
 }
+
+function invalidContext(context: unknown) {
+  return context !== undefined && (!isRecord(context) || !isJsonValue(context));
+}
+
+const contextError = {
+  type: ErrorCode.InvalidInput,
+  message: "routingContext must be a JSON object",
+} as const;
 
 export class UrimClient {
   readonly #routing: RoutingPolicy;
   readonly #telemetry: DecisionTelemetry | undefined;
   readonly #production: boolean;
-  readonly #runtime: ReturnType<typeof createClientRuntimeV2>;
-  readonly #registered = new WeakMap<OrderedDefinition<any>, DefinitionV2<any>>();
+  readonly #runtime: ReturnType<typeof createPolicyRuntime>;
+  readonly #registered = new WeakMap<OrderedDefinition<any>, ResolvedDefinition<any>>();
 
   constructor({ routing, telemetry, adapters, registrations, ...deps }: UrimClientOptions) {
     this.#telemetry = telemetry;
     this.#routing = RoutingPolicy.fromJSON(routing);
     this.#production = deps.mode === ClientMode.Prod;
-    this.#runtime = createClientRuntimeV2({
+    this.#runtime = createPolicyRuntime({
       ...deps,
       adapters: adapters ?? defaultOrderedAdapters(),
       registrations: (registrations ?? []).map(({ definition, lock }) => {
@@ -105,7 +118,7 @@ export class UrimClient {
     });
   }
 
-  #bind<I>(definition: OrderedDefinition<I> | DecisionFlow<I, string>): DefinitionV2<I> {
+  #bind<I>(definition: OrderedDefinition<I> | DecisionFlow<I, string>): ResolvedDefinition<I> {
     if (definition instanceof DecisionFlow) {
       if (this.#production) {
         throw new UrimError(
@@ -135,18 +148,19 @@ export class UrimClient {
   explain<I, D extends string>(
     flow: DecisionFlow<I, D>,
     input: NoInfer<I>,
-    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+    options?: Pick<OrderedDecideOptions, "deadlineMs" | "routingContext">,
   ): FlowPlan;
   explain<I>(
     definition: OrderedDefinition<I>,
     input: NoInfer<I>,
-    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+    options?: Pick<OrderedDecideOptions, "deadlineMs" | "routingContext">,
   ): ExecutionPlan;
   explain<I>(
     definition: OrderedDefinition<I> | DecisionFlow<I, string>,
     input: NoInfer<I>,
-    options?: Pick<DecideOptionsV2, "deadlineMs" | "routingContext">,
+    options?: Pick<OrderedDecideOptions, "deadlineMs" | "routingContext">,
   ): ExecutionPlan | FlowPlan {
+    if (invalidContext(options?.routingContext)) return { ok: false, error: { ...contextError } };
     try {
       const flow = definition instanceof DecisionFlow ? definition : undefined;
       const bound = this.#bind(definition);
@@ -189,15 +203,15 @@ export class UrimClient {
     { routingContext, ...options }: OrderedDecideOptions = {},
     observe?: ObserveDecision,
   ): Promise<DecisionResult | FlowResult<string>> {
-    if (routingContext !== undefined && (!isRecord(routingContext) || !jsonV2(routingContext))) {
+    if (invalidContext(routingContext)) {
       return this.#runtime.settle({
         ok: false,
         envelope: null,
         attempts: [],
-        error: { type: ErrorCode.InvalidInput, message: "routingContext must be a JSON object" },
+        error: { ...contextError },
       });
     }
-    let bound: DefinitionV2<I>;
+    let bound: ResolvedDefinition<I>;
     try {
       bound = this.#bind(definition);
     } catch (error) {

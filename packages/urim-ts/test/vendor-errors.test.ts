@@ -34,7 +34,7 @@ const PPLX = tier({
 });
 
 // The shipped systemone-camp adapter's provider id, looked up rather than spelled out in tests.
-const SYSTEMONE = shippedAdapters().find((a) => DESCRIPTORS[a.provider]!.camp === "systemone")!.provider;
+const SYSTEMONE = shippedAdapters().find((a) => Object.hasOwn(DESCRIPTORS[a.provider]!.models, "jev-latest"))!.provider;
 const cases: Array<[string, string, number, unknown, string]> = [
   [
     "openai 429 credit_balance_exhausted",

@@ -1,4 +1,4 @@
-"""Explicit ordered code-first definitions; no implicit conversion from V1 records."""
+"""Author ordered questions with compact or fully resolved tiers."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ from types import MappingProxyType
 from typing import Any, NoReturn, TypedDict
 
 from .boundary import from_json, json_name, to_json
-from .envelope_reader import json_v2
 from .errors import Issue, invalid_definition
-from .question import BinaryQuestion, ChoiceQuestion, OrdinalQuestion, Question
-from .request_validation import request_issue_v2
+from .question import Choice, Noul, Question, Score
+from .request_validation import decision_request_issue
 from .types import ParseFail, ParseOk, SchemaAdapter, Tier
+from .validation import is_json_value
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class _CapturedSchema:
 
 
 @dataclass(frozen=True)
-class DefinitionV2:
+class ResolvedDefinition:
     contract: str
     tiers: tuple[Tier, ...]
     input: SchemaAdapter
@@ -53,7 +53,7 @@ class OrderedDefinition:
     image_field: str | None = None
 
 
-def define_decision_v2(
+def define_resolved_decision(
     *,
     contract: str,
     tiers: Sequence[Tier],
@@ -61,7 +61,7 @@ def define_decision_v2(
     questions: Sequence[Question],
     image_field: str | None = None,
     prepare: Callable[[Any], Any] | None = None,
-) -> DefinitionV2:
+) -> ResolvedDefinition:
     captured = capture_ordered_definition(
         contract=contract,
         tiers=tiers,
@@ -71,7 +71,7 @@ def define_decision_v2(
         image_field=image_field,
         allow_compact=False,
     )
-    return DefinitionV2(
+    return ResolvedDefinition(
         captured.contract,
         tuple(t for t in captured.tiers if isinstance(t, Tier)),
         captured.input,
@@ -108,7 +108,7 @@ def capture_ordered_definition(
         raw_questions = to_json(tuple(questions))
     except Exception:
         bad("invalid definition JSON")
-    if not isinstance(raw_tiers, list) or not raw_tiers or not json_v2(raw_tiers):
+    if not isinstance(raw_tiers, list) or not raw_tiers or not is_json_value(raw_tiers):
         bad("invalid tiers")
     ids = set()
     captured_tiers: list[Tier | Mapping[str, str]] = []
@@ -132,7 +132,7 @@ def capture_ordered_definition(
             bad("invalid or duplicate tier identity/types")
         ids.add(t.id)
         captured_tiers.append(from_json(Tier, raw))
-    issue = request_issue_v2(
+    issue = decision_request_issue(
         {
             "family": "systemone",
             "model": "definition",
@@ -160,7 +160,7 @@ def capture_ordered_definition(
             k not in ("id", "description") for o in q["options" if q["kind"] == "choice" else "levels"] for k in o
         ):
             bad(f'question "{q["id"]}": unknown option feature')
-    if any(not isinstance(q, (BinaryQuestion, ChoiceQuestion, OrdinalQuestion)) for q in questions):
+    if any(not isinstance(q, (Noul, Choice, Score)) for q in questions):
         bad("invalid question type")
     # Keep typed option IDs on already immutable authored questions.
     return OrderedDefinition(

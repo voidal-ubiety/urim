@@ -1,19 +1,19 @@
 /** Versioned public execution identity. Declarations bind configuration, not callback semantics. */
-import { defineDecisionV2, type DefinitionV2 } from "./decision-definition.ts";
+import { defineResolvedDecision, type ResolvedDefinition } from "./decision-definition.ts";
 import { validPolicy } from "./routing.ts";
 import type { RoutingPolicy } from "./routing-policy.ts";
-import { compileRequestV2 } from "./request.ts";
+import { compileCapturedRequest } from "./request.ts";
 import { descriptorHashFor } from "./lock.ts";
 import { canonicalize, sha256 } from "./canonical.ts";
 import { deepFreeze } from "./freeze.ts";
 import { prettyCanonical } from "./pretty.ts";
-import { jsonV2 } from "./envelope-reader.ts";
+import { isJsonValue } from "./validation.ts";
 import { UrimError, type Issue } from "./errors.ts";
 import type { SchemaAdapter } from "./types.ts";
 export type HookIds = Partial<
   Record<"input" | "prepare" | "onSettled" | "onHookError" | "clock" | "transport", string>
 >;
-export type RuntimeBindingsV2 = {
+export type RuntimeBindings = {
   readonly adapters: readonly {
     readonly provider: string;
     readonly revision?: string;
@@ -22,7 +22,7 @@ export type RuntimeBindingsV2 = {
   readonly hooks?: readonly ("onSettled" | "onHookError" | "clock" | "transport")[];
   readonly deadlineMs?: number;
 };
-export type EmittedV2 = {
+export type EmittedExecution = {
   readonly document: Readonly<Record<string, unknown>>;
   readonly json: string;
   readonly hash: string;
@@ -36,7 +36,7 @@ export type ExecutionLock = {
   };
   readonly execution: Readonly<Record<string, unknown>>;
 };
-export type LockParseV2 =
+export type ExecutionLockParse =
   | {
       readonly ok: true;
       readonly lock: ExecutionLock;
@@ -45,7 +45,7 @@ export type LockParseV2 =
       readonly ok: false;
       readonly issues: readonly Issue[];
     };
-export const BEHAVIORS_V2 = Object.freeze({
+export const EXECUTION_BEHAVIORS = Object.freeze({
   hash: "urim/canonical-json-1",
   request: "urim/request-1",
   response: "urim/response-2",
@@ -65,18 +65,18 @@ const hash = (x: unknown): x is string => typeof x === "string" && /^sha256:[a-f
 const keys = (x: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(x).every((k) => allowed.includes(k)) && allowed.every((k) => Object.hasOwn(x, k));
 /** Snapshot before invoking schema code; never run parse/prepare or perform I/O. */
-export function captureExecutionV2<I>(
-  definition: DefinitionV2<I>,
+export function captureExecution<I>(
+  definition: ResolvedDefinition<I>,
   policyIn: RoutingPolicy,
-  bindingsIn: RuntimeBindingsV2,
+  bindingsIn: RuntimeBindings,
 ) {
-  const def = defineDecisionV2(definition);
+  const def = defineResolvedDecision(definition);
   if (!validPolicy(def, policyIn))
-    throw new UrimError("invalid_definition", "invalid explicit V2 routing or metric policy");
+    throw new UrimError("invalid_definition", "invalid routing or metric policy");
   const policy = deepFreeze(structuredClone(policyIn)),
     bindings = deepFreeze(structuredClone(bindingsIn));
   if (
-    !jsonV2(bindings) ||
+    !isJsonValue(bindings) ||
     !Array.isArray(bindings.adapters) ||
     bindings.adapters.some(
       (a) =>
@@ -121,19 +121,9 @@ export function captureExecutionV2<I>(
     if (required.includes(k) && id === undefined) limitations.push(`unbound callback: ${k}`);
   }
   const schema: unknown = structuredClone(def.input.toJSONSchema());
-  if (!jsonV2(schema)) throw new UrimError("invalid_definition", "invalid input schema JSON");
-  const identity: SchemaAdapter<unknown> = {
-    parse: (value) => ({ ok: true, value }),
-    toJSONSchema: () => schema,
-  };
+  if (!isJsonValue(schema)) throw new UrimError("invalid_definition", "invalid input schema JSON");
+
   const imageBinding = def.imageField === undefined ? {} : { imageField: def.imageField };
-  const probe = defineDecisionV2({
-    contract: def.contract,
-    tiers: def.tiers,
-    questions: def.questions,
-    input: identity,
-    ...imageBinding,
-  });
   const probeState =
     def.imageField === undefined ? {} : { [def.imageField]: "data:image/png;base64,iVBORw0KGgo=" };
   const pins = def.tiers.map((t) => {
@@ -149,15 +139,15 @@ export function captureExecutionV2<I>(
       adapter: { provider: adapter?.provider ?? null, revision: adapter?.revision ?? null },
     };
   });
-  // Validate static mapping under reviewed capabilities with an identity parser, not user callbacks.
+  // Validate static mapping under reviewed capabilities without invoking user callbacks.
   const targets = def.tiers.map((t) => {
     const target = policy.targets.find((x) => x.tierId === t.id)!;
     const { tierId: _id, quality: _quality, timeoutMs: _timeout, ...options } = target;
-    const c = compileRequestV2(probe, t.id, probeState, {
+    const c = compileCapturedRequest(def, t.id, probeState, {
       ...options,
       acceptance: policy.acceptance ?? "strict",
       captureRaw: policy.captureRaw ?? false,
-    });
+    }, "prepared");
     if (!c.ok && !policy.skipUnsupported)
       throw new UrimError(c.error.type as "invalid_definition", c.error.message);
     return {
@@ -189,7 +179,7 @@ export function captureExecutionV2<I>(
         policy.cost === undefined ? null : { ...policy.cost, prices: policy.cost.prices ?? null },
       ...(policy.selection === undefined ? {} : { selection: policy.selection }),
     },
-    behaviors: BEHAVIORS_V2,
+    behaviors: EXECUTION_BEHAVIORS,
     bindings: { hooks, deadlineMs: bindings.deadlineMs ?? null },
     pins,
     limitations,
@@ -207,14 +197,14 @@ export function captureExecutionV2<I>(
     }),
   };
 }
-export function emitV2<I>(
-  def: DefinitionV2<I>,
+export function emitExecution<I>(
+  def: ResolvedDefinition<I>,
   policy: RoutingPolicy,
-  bindings: RuntimeBindingsV2,
-): EmittedV2 {
-  return captureExecutionV2(def, policy, bindings).emitted;
+  bindings: RuntimeBindings,
+): EmittedExecution {
+  return captureExecution(def, policy, bindings).emitted;
 }
-export function createExecutionLock(emitted: EmittedV2): ExecutionLock {
+export function createExecutionLock(emitted: EmittedExecution): ExecutionLock {
   if (
     emitted.limitations.length ||
     !Array.isArray(emitted.document["limitations"]) ||
@@ -233,10 +223,10 @@ export function createExecutionLock(emitted: EmittedV2): ExecutionLock {
   return deepFreeze(structuredClone(lock));
 }
 /** Strict versioned reader. Runtime admission additionally compares against current registered code. */
-export function parseExecutionLock(value: unknown): LockParseV2 {
+export function parseExecutionLock(value: unknown): ExecutionLockParse {
   try {
     if (
-      !jsonV2(value) ||
+      !isJsonValue(value) ||
       !record(value) ||
       !keys(value, ["lock", "contract", "execution"]) ||
       value["lock"] !== 2
@@ -269,7 +259,7 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
       d["profile"] !== "urim/poc-1" ||
       d["contract"] !== c["id"] ||
       sha256(canonicalize(d)) !== c["hash"] ||
-      canonicalize(d["behaviors"]) !== canonicalize(BEHAVIORS_V2) ||
+      canonicalize(d["behaviors"]) !== canonicalize(EXECUTION_BEHAVIORS) ||
       !Array.isArray(d["limitations"]) ||
       d["limitations"].length
     )
@@ -295,11 +285,18 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
       parse: (v) => ({ ok: true, value: v }),
       toJSONSchema: () => d["input"],
     };
-    const def = defineDecisionV2({
+    const imageField = Object.hasOwn(d, "imageField") ? d["imageField"] : undefined;
+    if (
+      !Array.isArray(d["tiers"]) ||
+      !Array.isArray(d["questions"]) ||
+      (Object.hasOwn(d, "imageField") && typeof imageField !== "string")
+    )
+      bad("invalid execution definition");
+    const def = defineResolvedDecision({
       contract: c["id"],
-      ...(Object.hasOwn(d, "imageField") ? { imageField: d["imageField"] as string } : {}),
-      tiers: d["tiers"] as DefinitionV2["tiers"],
-      questions: d["questions"] as DefinitionV2["questions"],
+      ...(typeof imageField === "string" ? { imageField } : {}),
+      tiers: d["tiers"],
+      questions: d["questions"],
       input: identity,
     });
     if (
@@ -322,16 +319,15 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
     if (record(p) && Object.hasOwn(p, "selection")) policyKeys.push("selection");
     if (!record(p) || !keys(p, policyKeys) || !Array.isArray(p["targets"]))
       bad("invalid execution policy");
-    const restored = {
+    const restored: Record<string, unknown> = {
       ...p,
-      ...(p["cost"] === null ? {} : { cost: p["cost"] }),
       targets: p["targets"].map((t: Record<string, unknown>) => {
         const out = { ...t };
         for (const k of ["endpoint", "timeoutMs"]) if (out[k] === null) delete out[k];
         return out;
       }),
     };
-    if (p["cost"] === null) delete (restored as Record<string, unknown>)["cost"];
+    if (p["cost"] === null) delete restored["cost"];
     if (
       p["targets"].some(
         (t: unknown) =>
@@ -348,16 +344,16 @@ export function parseExecutionLock(value: unknown): LockParseV2 {
       )
     )
       bad("invalid normalized target");
-    if (!validPolicy(def, restored as unknown as RoutingPolicy)) bad("invalid execution policy");
+    if (!validPolicy(def, restored)) bad("invalid execution policy");
     return { ok: true, lock: deepFreeze(structuredClone(value)) as ExecutionLock };
   } catch {
     return {
       ok: false,
-      issues: [{ path: "lock", message: "invalid, corrupt, unbound or unsupported V2 lock" }],
+      issues: [{ path: "lock", message: "invalid, corrupt, unbound or unsupported execution lock" }],
     };
   }
 }
-export function validateExecutionLock(lock: unknown, emitted: EmittedV2): void {
+export function validateExecutionLock(lock: unknown, emitted: EmittedExecution): void {
   const r = parseExecutionLock(lock);
   if (
     !r.ok ||
@@ -369,14 +365,14 @@ export function validateExecutionLock(lock: unknown, emitted: EmittedV2): void {
 }
 export function serializeExecutionLock(lock: ExecutionLock): string {
   const r = parseExecutionLock(lock);
-  if (!r.ok) bad("refusing to serialize invalid V2 lock");
+  if (!r.ok) bad("refusing to serialize invalid execution lock");
   return prettyCanonical(r.lock);
 }
 /** Recheck live selected adapter/descriptor declarations without rerunning schema callbacks. */
-export function pinsCurrentV2(
-  def: DefinitionV2<any>,
-  emitted: EmittedV2,
-  adapters: RuntimeBindingsV2["adapters"],
+export function pinsCurrent(
+  def: ResolvedDefinition<any>,
+  emitted: EmittedExecution,
+  adapters: RuntimeBindings["adapters"],
 ): boolean {
   const pins = def.tiers.map((t) => {
     const a =

@@ -37,6 +37,9 @@ urim.
 For Python, you can replace it with python \-m urim.
 .SH urim providers
 Generate typed provider constants from a local registry JSON file.
+Choose a separate output file.
+Urim rejects the registry itself, links to it and symbolic links to
+other files.
 .IP
 .EX
 urim providers \-\-registry registry.json \-\-out generated/providers.ts
@@ -55,7 +58,7 @@ Optional:
 .IP
 .EX
 \-\-import MODULE     Import tier from MODULE in the generated file.
-                    Defaults to ./define.ts for TypeScript and urim for Python.
+                    Defaults to \(atvoidal\-ubiety/urim for TypeScript and urim for Python.
 .EE
 .SH urim eval
 Use compare to run an experiment.
@@ -85,6 +88,27 @@ Supply these three required paths:
 \-\-out FILE          Write the machine\-readable plan, trial rows and summary
                     as JSONL. Use this file with eval inspect.
 .EE
+.PP
+For a Noul, use JSON booleans or the strings \f[CR]\(dqyes\(dq\f[R] and
+\f[CR]\(dqno\(dq\f[R] in \f[CR]expected\f[R].
+The CLI grades and reports \f[CR]true\f[R] as \f[CR]\(dqyes\(dq\f[R] and
+\f[CR]false\f[R] as \f[CR]\(dqno\(dq\f[R].
+Omit a question ID to leave it ungraded.
+Choice and Score require the authored option or level ID as a string.
+.IP
+.EX
+{\(dqcaseId\(dq:\(dqc01\(dq,\(dqinput\(dq:{\(dqtext\(dq:\(dqI was charged twice.\(dq},\(dqexpected\(dq:{\(dqteam\(dq:\(dqbilling\(dq,\(dqurgent\(dq:false}}
+.EE
+.PP
+The decision module may also export adapters.
+Pass the SDK\(cqs scoped adapter instances in an array (TypeScript) or
+list or tuple (Python).
+For example, Gemini uses geminiDecisions({ inputMode: \(lqjson\-text\(rq
+}) in TypeScript or gemini_decisions(input_mode=\(lqjson\-text\(rq) in
+Python.
+The CLI keeps the stock adapters and uses explicit adapters for their
+matching providers.
+Use adapters that honor the client\-provided transport in replay mode.
 .PP
 Select targets and a transport:
 .IP
@@ -128,6 +152,11 @@ Parent output directories are created as needed.
 Give JSONL and Markdown distinct filenames.
 Keep the charts with the Markdown when sharing.
 .PP
+Urim stages the files before replacing previous reports.
+If a replacement fails, it attempts to restore earlier files and remove
+new ones.
+If recovery also fails, the error identifies any retained backup paths.
+.PP
 For the example above, read reports/triage.md, then inspect a case using
 reports/triage.jsonl.
 A case with one observation per model has unmeasured repeatability.
@@ -143,6 +172,10 @@ Read one case from a completed comparison, including its repeats and
 targets.
 Inspection uses the saved report, even if the original run called live
 providers.
+Supply one complete file per run.
+Inspection checks the plan, trial count and final summary before
+printing a case.
+It rejects joined or truncated reports.
 .IP
 .EX
 urim eval inspect \-\-report reports/triage.jsonl \-\-case duplicate\-charge

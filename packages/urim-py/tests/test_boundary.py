@@ -44,11 +44,11 @@ def test_envelope_is_typed_snake_case_and_serializes_to_ts_bytes():
     assert env.tier.question_types == ("noul", "choice", "score")
     assert env.usage.cost.price_table.as_of == "2026-10-28"
     assert env.request_ids == {}
-    assert boundary.to_json(env) == load(TS / "test/golden/envelope.v1.example.json")
+    assert boundary.to_json(env) == load(TS / "test/golden/envelope.example.json")
 
 
 def test_round_trip_from_json():
-    golden = load(TS / "test/golden/envelope.v1.example.json")
+    golden = load(TS / "test/golden/envelope.example.json")
     env = boundary.from_json(Envelope, golden)
     assert env.answers["team"].confidence_source == "native"
     assert boundary.to_json(env) == golden

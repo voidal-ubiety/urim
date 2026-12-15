@@ -149,3 +149,30 @@ esac
     pack_dir = Path(packed.read_text().strip())
     assert Path(installed.read_text().strip()) == pack_dir / "voidal-ubiety-urim-0.0.57-alpha.12.tgz"
     assert not pack_dir.exists()
+
+
+@pytest.mark.parametrize("change", ["clean", "extra", "missing", "changed"])
+def test_wheel_matches_python_package(tmp_path: Path, change: str) -> None:
+    import sys
+    from zipfile import ZipFile
+
+    package = tmp_path / "urim"
+    package.mkdir()
+    (package / "__init__.py").write_bytes(b"")
+    (package / "py.typed").write_bytes(b"")
+    wheel = tmp_path / "urim-test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("urim/__init__.py", b"# stale" if change == "changed" else b"")
+        if change != "missing":
+            archive.writestr("urim/py.typed", b"")
+        if change == "extra":
+            archive.writestr("urim/removed.py", b"")
+        archive.writestr("urim-test.dist-info/RECORD", b"")
+    result = subprocess.run(
+        [sys.executable, SCRIPT.with_name("check-wheel.py"), package, wheel],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == (0 if change == "clean" else 1), result.stderr
+    if change != "clean":
+        assert change in result.stderr

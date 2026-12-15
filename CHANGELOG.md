@@ -2,6 +2,26 @@
 
 Release notes for the `urim` packages: `@voidal-ubiety/urim` on npm (TypeScript, `packages/urim-ts`) and `urim` on PyPI (Python, `packages/urim-py`). Both share one version.
 
+## 0.1.0 alpha.2 (unpublished)
+
+Source versions are `@voidal-ubiety/urim@0.1.0-alpha.2` and `urim==0.1.0a2`.
+
+### Added
+
+- Author questions with `Choice`, `Noul` and `Score` in both SDKs. Existing question imports remain available. Read a Noul as a boolean with `readBoolean` or `read_boolean`, or use the checked answer reader for yes/no and the original probability.
+- [Compare models and inspect saved trials](packages/CLI-EVAL.md) with `urim eval compare` and `urim eval inspect`. Both CLIs accept JSON booleans as Noul expectations. Reports keep the same `"yes"` and `"no"` labels.
+- Discover model selectors locally with `decisionModels` or `decision_models`. Inactive selectors stop before dispatch, including fallback targets. Recorded evaluations preserve historical selectors.
+- Send PNG or JPEG inputs on compatible targets. Liquid profiles include `d1.2`, `d1.3` and `d1.3-ultra`. See the [TypeScript](packages/urim-ts/README.md#native-image-input) and [Python](packages/urim-py/README.md#native-image-input) guides.
+- Try the opt-in experimental Fastino GLiDE adapter for a single named choice with JSON object state.
+
+### Changed
+
+- Per-call routing uses `createPolicyClient` / `create_policy_client` with a `ResolvedDefinition` and `PolicyBoundRegistration`. Client-scoped routing continues to use `UrimClient`.
+- Compiled adapters accept `CompiledRequest`. Its `request` field holds the normalized `DecisionRequest`. Use `DecisionTiming` for attempt timing in both languages. These source changes preserve stored lock and envelope formats.
+- Both CLIs protect evaluation inputs and report paths, retain original UTF-8 evidence hashes and generate external TypeScript modules with the npm package import.
+- Routing rejects malformed scoped targets before dispatch. Use `client.explain` to check a plan without sending a request.
+- TypeScript consumers should import `OrderedDecideOptions` for both ordered clients.
+
 ## 0.1.0 evaluation alpha
 
 npm `0.1.0-alpha.1` (tag `alpha`) and PyPI `0.1.0a1`.
@@ -29,7 +49,7 @@ Alpha of 0.0.1, published to claim the package names: `0.0.1-alpha.1` on npm (di
 Nothing has been published yet. This is the first release of the v1 client; the v0.2 `urim check` tool was never published and is not part of it.
 
 ### Added
-- `defineDecision` in code: tiers, input schema (Zod in TypeScript, optional peer; pydantic v2 in Python, optional extra), questions (`noul`, `choice`, `score`), failover rules and named thresholds.
+- `defineDecision` in code: tiers, input schema (Zod in TypeScript, optional peer; Pydantic 2 in Python, optional extra), questions (`noul`, `choice`, `score`), failover rules and named thresholds.
 - `urim emit`: canonical JSON of each decision plus its hash.
 - `urim fit`: per-tier cutoffs from labelled cases into `urim.lock`; stops at a cost estimate unless `--yes` is passed.
 - `urim providers`: generates the frozen provider constants from a registry file.

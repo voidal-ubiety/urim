@@ -1,5 +1,5 @@
 import { isRecord } from "./camps/shared.ts";
-import { decimalV2 } from "./cost.ts";
+import { decimal } from "./cost.ts";
 import type { Trial } from "./eval-cli.ts";
 import type { Question } from "./question.ts";
 
@@ -70,69 +70,67 @@ export function mistakeRules(text: string, grader: Grader): Mistake[] {
   return rules;
 }
 
-const key = (row: Trial) => JSON.stringify([row.caseId, row.repeat]);
+export function groupTrials<T extends { target: string }>(targets: readonly string[], rows: readonly T[]) {
+  const groups = new Map(targets.map(id => [id, new Array<T>()]));
+  for (const row of rows) groups.get(row.target)!.push(row);
+  return groups;
+}
+
+type ActionTrial = Pick<Trial, "caseId" | "repeat"> & {
+  questions: readonly Pick<Trial["questions"][number], "id" | "expected" | "selected">[];
+};
+
+const trialKey = (row: ActionTrial) => JSON.stringify([row.caseId, row.repeat]);
+
+function classifyChange(expected: string | null, before: string | null, after: string | null) {
+  if (expected === null || before === null || after === null) return "noncomparable";
+  if (before === expected) return after === expected ? "unchanged" : "regressed";
+  return after === expected ? "improved" : "stayed_wrong";
+}
+
+type ActionChange = {
+  caseId: string;
+  repeat: number;
+  expected: string | null;
+  before: string | null;
+  after: string | null;
+  changed: boolean | null;
+  disposition: ReturnType<typeof classifyChange>;
+};
+
+type Comparison = {
+  target: string;
+  counts: Record<ActionChange["disposition"], number>;
+  changes: ActionChange[];
+};
 
 export function analyzeActions(
-  rows: readonly Trial[],
-  targets: readonly string[],
+  byTarget: ReadonlyMap<string, readonly ActionTrial[]>,
   baseline: string,
   actionId: string,
   grader: Grader,
   rules: Mistake[],
 ) {
-  const action = (row: Trial) => {
-    const { expected, selected } = row.questions.find((question) => question.id === actionId)!;
+  const action = (row: ActionTrial) => {
+    const { expected, selected } = row.questions.find(question => question.id === actionId)!;
     return {
       expected: expected === null ? null : grader.mapping[expected]!,
       selected: selected === null ? null : grader.mapping[selected]!,
     };
   };
-  const base = new Map(rows.filter((row) => row.target === baseline).map((row) => [key(row), row]));
-  const comparisons = targets
-    .filter((target) => target !== baseline)
-    .map((target) => {
-      const counts = {
-        improved: 0,
-        regressed: 0,
-        stayed_wrong: 0,
-        unchanged: 0,
-        noncomparable: 0,
-      };
-      const changes = rows
-        .filter((row) => row.target === target)
-        .map((row) => {
-          const before = action(base.get(key(row))!).selected;
-          const { expected, selected: after } = action(row);
-          const disposition =
-            expected === null || before === null || after === null
-              ? "noncomparable"
-              : before === expected
-                ? after === expected
-                  ? "unchanged"
-                  : "regressed"
-                : after === expected
-                  ? "improved"
-                  : "stayed_wrong";
-          counts[disposition]++;
-          return {
-            caseId: row.caseId,
-            repeat: row.repeat,
-            expected,
-            before,
-            after,
-            changed: before === null || after === null ? null : before !== after,
-            disposition,
-          };
-        });
-      return {
-        target,
-        counts,
-        changes,
-      };
-    });
 
-  const aggregates = targets.map((target) => {
-    const own = rows.filter((row) => row.target === target);
+  // The baseline may appear last, and repeats need not arrive in the same order.
+  const base = new Map(byTarget.get(baseline)!.map(row => [trialKey(row), action(row)]));
+  const comparisons: Comparison[] = [];
+  const aggregates = Array.from(byTarget, ([target, own]) => {
+    const changes: ActionChange[] = [];
+    const counts = {
+      improved: 0,
+      regressed: 0,
+      stayed_wrong: 0,
+      unchanged: 0,
+      noncomparable: 0,
+    };
     const cases = new Map<
       string,
       {
@@ -149,32 +147,59 @@ export function analyzeActions(
       count: 0,
       keys: [] as [string, number][],
     }));
+    const byMistake = new Map(mistakes.map(rule => [JSON.stringify([rule.expected, rule.actual]), rule]));
+
     for (const row of own) {
-      const { expected, selected } = action(row);
+      const reference = base.get(trialKey(row))!;
+      const { expected, selected } = target === baseline ? reference : action(row);
       const group = cases.get(row.caseId) ?? {
         scheduled: 0,
         observed: 0,
         actions: new Map<string, number>(),
       };
       group.scheduled++;
-      if (expected !== null) labeled++;
       if (selected !== null) {
         group.observed++;
         group.actions.set(selected, (group.actions.get(selected) ?? 0) + 1);
-        if (expected !== null) {
-          comparable++;
-          if (expected === selected) matches++;
-          const mistake = mistakes.find(
-            (rule) => rule.expected === expected && rule.actual === selected,
-          );
-          if (mistake !== undefined) {
+      }
+      cases.set(row.caseId, group);
+
+      if (expected !== null) labeled++;
+      if (expected !== null && selected !== null) {
+        comparable++;
+        if (expected === selected) {
+          matches++;
+        } else if (byMistake.size) {
+          const mistake = byMistake.get(JSON.stringify([expected, selected]));
+          if (mistake) {
             mistake.count++;
             mistake.keys.push([row.caseId, row.repeat]);
           }
         }
       }
-      cases.set(row.caseId, group);
+
+      if (target === baseline) continue;
+      const before = reference.selected;
+      const disposition = classifyChange(expected, before, selected);
+      counts[disposition]++;
+      changes.push({
+        caseId: row.caseId,
+        repeat: row.repeat,
+        expected,
+        before,
+        after: selected,
+        changed: before === null || selected === null ? null : before !== selected,
+        disposition,
+      });
     }
+    if (target !== baseline) {
+      comparisons.push({
+        target,
+        counts,
+        changes,
+      });
+    }
+
     return {
       target,
       labeled,
@@ -272,7 +297,7 @@ export function datasetComparison(
       estimatePer1000:
         estimate === null || !Number.isFinite(estimate)
           ? null
-          : decimalV2(Number(estimate.toPrecision(12))),
+          : decimal(Number(estimate.toPrecision(12))),
     };
   });
 }

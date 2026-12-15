@@ -69,11 +69,9 @@ def test_public_error_codes_and_fallback_reasons_keep_wire_values() -> None:
 def test_ordered_entry_points_keep_canonical_wire_values() -> None:
     import json
 
-    import urim
     from urim import AcceptanceMode, OutcomeStatus, QuestionKind, RoutingPolicy, UrimClient
 
     assert UrimClient.__name__ == "UrimClient"
-    assert not hasattr(urim, "RoutingPolicyV2")
     assert RoutingPolicy.__name__ == "RoutingPolicy"
     assert type(RoutingPolicy.from_json({"targets": []})) is RoutingPolicy
     assert list(QuestionKind) == ["binary", "choice", "ordinal"]
@@ -95,7 +93,6 @@ def test_capability_version_symbols_keep_public_wire_values() -> None:
 def test_ordinary_result_and_plan_names_keep_existing_types() -> None:
     from typing import TYPE_CHECKING, assert_type
 
-    import urim
     from urim import (
         DecisionResult,
         ExecutionPlan,
@@ -106,13 +103,9 @@ def test_ordinary_result_and_plan_names_keep_existing_types() -> None:
         QuestionKind,
         QuestionOutcome,
         UrimClient,
-        decision_types,
         types,
     )
 
-    for name in ("ResultV2", "OutcomeV2", "ExecutionPlanV2", "PlanStepV2", "PlanFailureBranchV2"):
-        assert not hasattr(urim, name)
-        assert not hasattr(decision_types, name)
     assert (PlanStep.__name__, FailureBranch.__name__) == ("PlanStep", "FailureBranch")
     assert types.PlanStep.__module__ == "urim.types"
 
@@ -239,12 +232,10 @@ def test_execution_lock_operations_and_envelope_reader_have_one_public_name() ->
         "read_decision_envelope",
     ):
         assert getattr(urim, name).__name__ == name
-    for name in ("create_lock_v2", "serialize_lock_v2", "parse_lock_v2", "validate_lock_v2", "read_envelope_v2"):
-        assert not hasattr(urim, name)
 
 
 def test_normalized_request_rehydrates_canonical_questions() -> None:
-    from urim import ChoiceQuestion, QuestionOption, RequestV2
+    from urim import ChoiceQuestion, DecisionRequest, QuestionOption
     from urim.boundary import from_json, to_json
 
     data = {
@@ -262,7 +253,7 @@ def test_normalized_request_rehydrates_canonical_questions() -> None:
         "acceptance": "strict",
         "captureRaw": False,
     }
-    restored = from_json(RequestV2, data)
+    restored = from_json(DecisionRequest, data)
     assert isinstance(restored.questions[0], ChoiceQuestion)
     assert isinstance(restored.questions[0].options[0], QuestionOption)
     assert to_json(restored) == data
@@ -272,3 +263,30 @@ def test_package_exposes_one_question_authoring_path() -> None:
     from importlib.util import find_spec
 
     assert find_spec("urim.legacy") is None
+
+
+def test_one_public_question_family() -> None:
+    import urim
+
+    assert all(cls.__name__ in urim.__all__ for cls in (urim.BinaryQuestion, urim.ChoiceQuestion, urim.OrdinalQuestion))
+
+
+def test_policy_client_and_compilation_have_direct_public_names() -> None:
+    import urim
+
+    for name in (
+        "create_policy_client",
+        "define_resolved_decision",
+        "compile_request",
+        "decode_decision_reply",
+        "build_decision_result",
+        "emit_execution",
+        "evaluate_quality",
+        "PolicyClient",
+        "ResolvedDefinition",
+        "DecisionRequest",
+        "CompiledRequest",
+        "PolicyBoundRegistration",
+        "DecisionAdapter",
+    ):
+        assert getattr(urim, name).__name__ == name

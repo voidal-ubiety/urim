@@ -46,7 +46,7 @@ A failed transfer of a 2xx body produces an error, never an invented successful 
 
 Only observed metadata are retained. V1 HTTPX's buffered `post` may fail before returning a response
 object to Urim; that failure has no fabricated HTTP status or response request ID. Native reply parsing,
-size/content-type/duplicate-key policy for V2 is described below.
+size/content-type/duplicate-key policy for compiled requests is described below.
 
 Caller cancellation observed by the adapter takes precedence over transport classification and a
 pre-cancelled send performs no I/O. Python task cancellation propagates as `CancelledError`. The
@@ -61,10 +61,10 @@ state; they are not a sanitized logging format. Urim does not automatically log 
 An interrupted transfer does not prove the provider did not process or bill the request. Configured
 fallback can incur another call; these changes provide no exactly-once, refund or shared-cost guarantee.
 Offline mocked checks establish the selected mappings and control flow, not live availability or
-semantic model accuracy. The compiled V2 send path forwards the reviewed feature headers and exact
+semantic model accuracy. The compiled send path forwards the reviewed feature headers and exact
 compiled body; legacy `send` keeps its original behavior.
 
-## V2 wire policy
+## Compiled wire policy
 
 Both SDKs write the members of a System One choice's `criteria` object in the option declaration
 order, including IDs such as `"10", "2", "1"`. JSON defines objects as unordered, so a provider may

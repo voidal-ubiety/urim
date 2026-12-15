@@ -9,16 +9,16 @@ from typing import Any, Generic, NoReturn, TypeVar
 
 from .decision_definition import CompactTier, OrderedDefinition, capture_ordered_definition
 from .decision_types import (
-    AnsweredV2,
-    ChoiceAnswerV2,
+    AnsweredQuestion,
+    ChoiceAnswer,
+    DecisionFailure,
     DecisionResult,
-    ExecutionPlanFailureV2,
-    ExecutionPlanSuccessV2,
-    FailureV2,
-    SuccessV2,
+    DecisionSuccess,
+    ExecutionPlanFailure,
+    ExecutionPlanSuccess,
 )
 from .errors import ErrorCode, Issue, UrimError, invalid_definition
-from .question import ChoiceQuestion
+from .question import Choice
 from .types import SchemaAdapter, Tier
 
 _Answer = TypeVar("_Answer", bound=str)
@@ -27,7 +27,7 @@ _Disposition = TypeVar("_Disposition", bound=str, covariant=True)
 
 @dataclass(frozen=True, kw_only=True)
 class FlowBranch(Generic[_Answer, _Disposition]):
-    question: ChoiceQuestion[_Answer]
+    question: Choice[_Answer]
     cases: Mapping[_Answer, _Disposition | FlowBranch[Any, _Disposition]]
 
 
@@ -38,20 +38,20 @@ class FlowStep:
 
 
 @dataclass(frozen=True, kw_only=True)
-class FlowSuccess(SuccessV2, Generic[_Disposition]):
+class FlowSuccess(DecisionSuccess, Generic[_Disposition]):
     disposition: _Disposition
     path: tuple[FlowStep, ...]
 
 
-FlowResult = FlowSuccess[_Disposition] | FailureV2
+FlowResult = FlowSuccess[_Disposition] | DecisionFailure
 
 
 @dataclass(frozen=True, kw_only=True)
-class FlowPlanSuccess(ExecutionPlanSuccessV2):
+class FlowPlanSuccess(ExecutionPlanSuccess):
     packed_question_ids: tuple[str, ...]
 
 
-FlowPlan = FlowPlanSuccess | ExecutionPlanFailureV2
+FlowPlan = FlowPlanSuccess | ExecutionPlanFailure
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ class DecisionFlow(Generic[_Disposition]):
         question_id = self._start
         while True:
             outcome = outcomes.get(question_id)
-            if not isinstance(outcome, AnsweredV2) or not isinstance(outcome.answer, ChoiceAnswerV2):
+            if not isinstance(outcome, AnsweredQuestion) or not isinstance(outcome.answer, ChoiceAnswer):
                 raise UrimError(ErrorCode.INTERNAL.value, "accepted flow reply is missing a checked choice")
             selected = outcome.answer.selected_option_id
             edge = self._graph[question_id].get(selected)
@@ -110,7 +110,7 @@ def define_decision_flow(
     if not isinstance(start, FlowBranch):
         _invalid("expected a starting branch")
 
-    questions: list[ChoiceQuestion[str]] = []
+    questions: list[Choice[str]] = []
     graph: dict[str, Mapping[str, _QuestionEdge | _Disposition]] = {}
     seen: set[int] = set()
     active: set[int] = set()
@@ -128,11 +128,7 @@ def define_decision_flow(
             continue
 
         question, cases = getattr(node, "question", None), getattr(node, "cases", None)
-        if (
-            not isinstance(question, ChoiceQuestion)
-            or not isinstance(question.id, str)
-            or not isinstance(cases, Mapping)
-        ):
+        if not isinstance(question, Choice) or not isinstance(question.id, str) or not isinstance(cases, Mapping):
             _invalid("a branch needs a choice question and explicit cases")
         if question.id in graph:
             _invalid(f'distinct branches reuse question ID "{question.id}"')

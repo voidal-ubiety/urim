@@ -35,8 +35,8 @@ from urim import (
     RoutingRule,
     RoutingSelection,
     RoutingTarget,
-    SettledV2,
-    TimingV2,
+    SettledDecision,
+    DecisionTiming,
     UrimClient,
     UrimError,
     UrimRegistration,
@@ -367,7 +367,7 @@ class LockTestOptions(TypedDict, total=False):
     mode: Literal["dev", "prod"]
     hook_ids: HookIds
     registrations: tuple[UrimRegistration, ...]
-    on_settled: Callable[[SettledV2], None]
+    on_settled: Callable[[SettledDecision], None]
 
 
 def client_for(
@@ -636,7 +636,7 @@ async def fallback_checks() -> None:
         assert result.envelope.tier.provider == Provider.OPENAI
         assert sends == ([Provider.OPENAI] if target is Provider.OPENAI else [Provider.TYPESAFE, Provider.OPENAI])
         timing = result.attempts[-1].timing
-        assert isinstance(timing, TimingV2) and timing.effective_timeout_ms == (
+        assert isinstance(timing, DecisionTiming) and timing.effective_timeout_ms == (
             100 if target is Provider.OPENAI else 60
         )
     assert received[0] == received[1]
@@ -748,7 +748,7 @@ async def identity_check() -> None:
     for name, candidate in (("edited", changed_disposition), ("unchanged", flow)):
         production_sends: list[Provider] = []
         production_bodies: list[bytes] = []
-        settled: list[SettledV2] = []
+        settled: list[SettledDecision] = []
 
         def capture(_: bool, body: bytes, captured: list[bytes] = production_bodies) -> None:
             captured.append(body)

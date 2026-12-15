@@ -181,7 +181,7 @@ def test_profile_tolerances():
 )
 def test_native_contract_witness(v):
     if v["id"] == "integer_order":
-        # Python preserves insertion order, but the shared V1 JS object cannot express this V2 order.
+        # Python preserves insertion order, but the shared V1 JS object cannot express this ordered order.
         assert [o["id"] for o in v["request"]["questions"][0]["levels"]] == ["10", "2", "1"]
         return
     questions = {}

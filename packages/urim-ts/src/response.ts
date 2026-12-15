@@ -1,23 +1,24 @@
-import { requestIssueV2 } from "./request-validation.ts";
+import { checkDecisionRequest } from "./request-validation.ts";
 /** Pure opt-in response boundary. It does not compile requests, perform I/O or apply locks/routing. */
 import type { Definition, Tier, WireReply } from "./types.ts";
 import type {
-  RequestV2,
-  AnswerV2,
-  ConfidenceV2,
-  DistributionV2,
+  DecisionRequest,
+  PortableAnswer,
+  DecisionConfidence,
+  Distribution,
   QuestionOutcome,
-  ProjectionV2,
-  DecodedReplyV2,
-  ErrorV2,
+  DecisionProjection,
+  DecodedReply,
+  DecisionError,
   DecisionResult,
-  AttemptV2,
-  FallbackV2,
+  DecisionAttempt,
+  DecisionFallback,
 } from "./decision-types.ts";
-import { validateNativeQuestions } from "./camps/validation.ts";
+import { PROBABILITY_TOLERANCE, validateNativeQuestions } from "./camps/validation.ts";
 import { isRecord } from "./camps/shared.ts";
 import {
   CLOUDFLARE_CLEF_FLASH_MODEL,
+  Provider,
   descriptorFor,
   GEMINI_DECISIONS_MODEL,
   header,
@@ -27,15 +28,10 @@ import { requestIdOf } from "./camps/index.ts";
 import { classifyVendorReply } from "./classify.ts";
 import { buildEnvelope, type EnvelopeParts } from "./envelope.ts";
 import { deepFreeze } from "./freeze.ts";
-import {
-  binaryMarginV2,
-  countV2,
-  jsonV2,
-  projectionIssuesV2,
-  readDecisionEnvelope,
-} from "./envelope-reader.ts";
+import { binaryMargin, isCount, isJsonValue } from "./validation.ts";
+import { projectionIssues, readDecisionEnvelope } from "./envelope-reader.ts";
 
-export type DecodeOptionsV2 = {
+export type DecisionDecodeOptions = {
   readonly unavailableSentinel?: boolean;
   readonly policyRejectedIds?: readonly string[];
   readonly geminiDecisions?: boolean;
@@ -63,12 +59,12 @@ function geminiBlockReason(status: number, body: unknown): string | null {
 }
 
 // Workers AI error codes: https://developers.cloudflare.com/workers-ai/platform/errors/
-function cloudflareApplicationError(body: Record<string, unknown>): ErrorV2["type"] {
+function cloudflareApplicationError(body: Record<string, unknown>): DecisionError["type"] {
   const errors = body.errors;
   if (
     !Array.isArray(errors) ||
     errors.length === 0 ||
-    errors.some((error) => !isRecord(error) || !countV2(error.code))
+    errors.some((error) => !isRecord(error) || !isCount(error.code))
   )
     return "nonconformant_response";
   const codes = errors.map((error) => error.code);
@@ -86,7 +82,7 @@ function nativeMetadata(body: Record<string, unknown>, gemini: boolean, microsof
     if ((model != null && typeof model !== "string") || (usage != null && !isRecord(usage))) return null;
     const input = isRecord(usage) ? (usage[gemini ? "total_input_tokens" : "input_tokens"] ?? null) : null;
     const output = isRecord(usage) ? (usage[gemini ? "total_output_tokens" : "output_tokens"] ?? null) : null;
-    return (input === null || countV2(input)) && (output === null || countV2(output))
+    return (input === null || isCount(input)) && (output === null || isCount(output))
       ? {
           model: model ?? null,
           input,
@@ -101,8 +97,8 @@ function nativeMetadata(body: Record<string, unknown>, gemini: boolean, microsof
     !isRecord(usage) ||
     !Object.hasOwn(usage, "input_tokens") ||
     !Object.hasOwn(usage, "output_tokens") ||
-    !countV2(usage["input_tokens"]) ||
-    !countV2(usage["output_tokens"])
+    !isCount(usage["input_tokens"]) ||
+    !isCount(usage["output_tokens"])
   )
     return null;
   return {
@@ -111,17 +107,17 @@ function nativeMetadata(body: Record<string, unknown>, gemini: boolean, microsof
     output: usage["output_tokens"],
   };
 }
-export function decodeReplyV2(
-  request: RequestV2,
+export function decodeDecisionReply(
+  request: DecisionRequest,
   tier: Tier,
   reply: WireReply,
-  opts: DecodeOptionsV2 = {},
-): DecodedReplyV2 {
+  opts: DecisionDecodeOptions = {},
+): DecodedReply {
   const scopedMicrosoft =
     opts.microsoftDecisions === true && tier.provider === "microsoft" && tier.camp === "systemone";
   const rid = (scopedMicrosoft ? header(reply.headers, "apim-request-id") : requestIdOf(tier, reply)) ?? null;
   const base = { tierId: tier.id, requestId: rid };
-  const fail = (type: ErrorV2["type"], message: string, extra: Partial<ErrorV2> = {}): DecodedReplyV2 =>
+  const fail = (type: DecisionError["type"], message: string, extra: Partial<DecisionError> = {}): DecodedReply =>
     deepFreeze({
       ...base,
       ok: false as const,
@@ -134,10 +130,10 @@ export function decodeReplyV2(
         ...extra,
       },
     });
-  const issue = requestIssueV2(request);
-  if (issue !== null)
-    return fail("invalid_definition", issue.message, {
-      issues: [{ path: "request", message: issue.message }],
+  const check = checkDecisionRequest(request);
+  if (check.type !== "valid")
+    return fail("invalid_definition", check.message, {
+      issues: [{ path: "request", message: check.message }],
     });
   if (request.family !== tier.camp) return fail("invalid_definition", "request family differs from tier");
   const rejected = opts.policyRejectedIds ?? [];
@@ -166,7 +162,7 @@ export function decodeReplyV2(
   const failure = classifyVendorReply(descriptorFor(tier), reply);
   const body = reply.body;
   const validBody =
-    isRecord(body) && (failure.type === null || (scopedClef && reply.status === 429)) && jsonV2(body);
+    isRecord(body) && (failure.type === null || (scopedClef && reply.status === 429)) && isJsonValue(body);
   const cfError = scopedClef && validBody && body.success === false ? cloudflareApplicationError(body) : null;
   const httpError = reply.status === 429 && cfError === "provider_unavailable" ? cfError : failure.type;
   const httpDetails = {
@@ -222,6 +218,23 @@ export function decodeReplyV2(
   ) {
     return fail("nonconformant_response", "Foundry returned a model other than Microsoft-Decision-1.1");
   }
+  if (tier.provider === Provider.Fastino) {
+    if (metadata.model !== "glide")
+      return fail("nonconformant_response", "Fastino did not report the GLiDE engine");
+    // The native validator has already checked the complete finite distribution.
+    for (const answer of native.answers.values()) {
+      if (answer.type !== "choice") continue;
+      const probabilities = answer.probabilities as Record<string, number>;
+      const selected = String(answer.choice);
+      let runnerUp = 0;
+      for (const [id, value] of Object.entries(probabilities)) {
+        if (id !== selected) runnerUp = Math.max(runnerUp, value);
+      }
+      const margin = probabilities[selected]! - runnerUp;
+      if (Math.abs(margin - Number(answer.confidence)) > PROBABILITY_TOLERANCE)
+        return fail("nonconformant_response", "GLiDE confidence differs from its top-two probability margin");
+    }
+  }
   const outcomes: QuestionOutcome[] = request.questions.map((q) => {
     const a = native.answers.get(q.id)!;
     if (a["type"] === "refusal")
@@ -230,7 +243,7 @@ export function decodeReplyV2(
         status: "refused",
         reason: null,
       };
-    let answer: AnswerV2;
+    let answer: PortableAnswer;
     if (q.kind === "binary") {
       const p = a[request.family === "systemone" ? "noul" : "probability"] as number;
       answer = {
@@ -239,7 +252,7 @@ export function decodeReplyV2(
         selectedOptionId: p >= 0.5 ? "yes" : "no",
         distribution: null,
         confidence: {
-          value: binaryMarginV2(p),
+          value: binaryMargin(p),
           source: "urim_derived",
           formula: "binary_margin_v1",
           nativeValue: null,
@@ -259,7 +272,7 @@ export function decodeReplyV2(
               ]),
             )
           : null;
-      const distribution: DistributionV2 | null = unavailable
+      const distribution: Distribution | null = unavailable
         ? null
         : options.map((o, i) => ({
             optionId: o.id,
@@ -268,7 +281,7 @@ export function decodeReplyV2(
                 ? (given as Record<string, number>)[q.kind === "choice" ? o.id : String(i)]!
                 : byId!.get(o.id)!,
           }));
-      const confidence: ConfidenceV2 = {
+      const confidence: DecisionConfidence = {
         value: unavailable ? null : (a["confidence"] as number),
         source: unavailable ? null : "native",
         formula: unavailable ? null : "provider_unspecified",
@@ -307,14 +320,11 @@ export function decodeReplyV2(
         };
   });
   const answered = outcomes.filter((o) => o.status === "answered").length;
-  const status =
-    answered === outcomes.length
-      ? "accepted"
-      : request.acceptance === "partial" && answered > 0
-        ? "partial"
-        : "rejected";
-  const projection = {
-    acceptance: { mode: request.acceptance, status },
+  const complete = answered === outcomes.length;
+  const projection: DecisionProjection = {
+    acceptance: request.acceptance === "strict"
+      ? { mode: "strict", status: complete ? "accepted" : "rejected" }
+      : { mode: "partial", status: complete ? "accepted" : answered > 0 ? "partial" : "rejected" },
     outcomes,
     modelIdentity: {
       requested: request.model,
@@ -322,10 +332,10 @@ export function decodeReplyV2(
       resolved: null,
     },
     usage: { inputTokens: metadata.input, outputTokens: metadata.output },
-  } as ProjectionV2;
+  };
   const captured = request.captureRaw ? { raw: structuredClone(body) } : {};
   return deepFreeze(
-    status === "rejected"
+    projection.acceptance.status === "rejected"
       ? {
           ...base,
           ...captured,
@@ -347,14 +357,14 @@ export function decodeReplyV2(
         },
   );
 }
-export type ResultPartsV2 = Omit<
+export type ResultParts = Omit<
   EnvelopeParts,
   "answers" | "raw" | "interpretFailed" | "providerUsage" | "attempts"
-> & { readonly attempts: readonly AttemptV2[]; readonly decoded: DecodedReplyV2 };
-export function buildResultV2(p: ResultPartsV2): DecisionResult {
+> & { readonly attempts: readonly DecisionAttempt[]; readonly decoded: DecodedReply };
+export function buildDecisionResult(p: ResultParts): DecisionResult {
   const d = p.decoded;
-  const attempts = Array.isArray(p.attempts) && jsonV2(p.attempts) ? structuredClone(p.attempts) : [];
-  const fail = (error: ErrorV2): DecisionResult =>
+  const attempts = Array.isArray(p.attempts) && isJsonValue(p.attempts) ? structuredClone(p.attempts) : [];
+  const fail = (error: DecisionError): DecisionResult =>
     deepFreeze({
       ok: false as const,
       envelope: null,
@@ -370,9 +380,9 @@ export function buildResultV2(p: ResultPartsV2): DecisionResult {
   )
     return fail({ type: "invalid_input", message: "decoded context or acceptance is inconsistent" });
   if (
-    !jsonV2(d.projection) ||
-    projectionIssuesV2(d.projection).length > 0 ||
-    (Object.hasOwn(d, "raw") && !jsonV2(d.raw))
+    !isJsonValue(d.projection) ||
+    projectionIssues(d.projection).length > 0 ||
+    (Object.hasOwn(d, "raw") && !isJsonValue(d.raw))
   )
     return fail({ type: "invalid_input", message: "invalid decoded projection or raw JSON" });
   if (
@@ -389,7 +399,7 @@ export function buildResultV2(p: ResultPartsV2): DecisionResult {
     attempts: p.attempts,
     requestIds: p.requestIds,
   };
-  if (!jsonV2(metadata)) return fail({ type: "invalid_input", message: "invalid frame metadata JSON" });
+  if (!isJsonValue(metadata)) return fail({ type: "invalid_input", message: "invalid frame metadata JSON" });
   const snapshot = structuredClone(metadata);
   const base = buildEnvelope({
     ...p,
@@ -404,7 +414,7 @@ export function buildResultV2(p: ResultPartsV2): DecisionResult {
   const { acceptance, outcomes, modelIdentity } = d.projection;
   const prior = snapshot.attempts.filter((a) => a.tier !== p.tier.id);
   const first = prior.find((a) => a.tier === p.def.tiers[0]?.id) ?? prior[0];
-  const fallback: FallbackV2 | null =
+  const fallback: DecisionFallback | null =
     p.def.tiers[0]?.id === p.tier.id
       ? null
       : {
@@ -433,7 +443,7 @@ export function buildResultV2(p: ResultPartsV2): DecisionResult {
   if (!read.ok)
     return fail({
       type: "invalid_input",
-      message: "invalid V2 envelope parts",
+      message: "invalid decision envelope parts",
       issues: read.issues,
     });
   return deepFreeze({

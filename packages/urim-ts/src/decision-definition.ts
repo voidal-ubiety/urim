@@ -1,10 +1,10 @@
-/** Explicit ordered code-first definitions. Existing V1 definitions are never silently converted. */
+/** Author ordered questions with compact or fully resolved tiers. */
 import type { Definition, SchemaAdapter, Tier } from "./types.ts";
 import type { Question } from "./question.ts";
 import { invalidDefinition } from "./errors.ts";
 import { deepFreeze } from "./freeze.ts";
-import { jsonV2, oneOfV2 } from "./envelope-reader.ts";
-import { requestIssueV2 } from "./request-validation.ts";
+import { isJsonValue, oneOf } from "./validation.ts";
+import { checkDecisionRequest } from "./request-validation.ts";
 
 export type CompactTier = Pick<Tier, "provider" | "model">;
 export type OrderedDefinition<I = unknown, T extends CompactTier = Tier | CompactTier> = Pick<
@@ -16,9 +16,9 @@ export type OrderedDefinition<I = unknown, T extends CompactTier = Tier | Compac
   readonly questions: readonly Question[];
 };
 
-export type DefinitionV2<I = unknown> = OrderedDefinition<I, Tier>;
+export type ResolvedDefinition<I = unknown> = OrderedDefinition<I, Tier>;
 
-export function defineDecisionV2<I>(spec: DefinitionV2<I>): DefinitionV2<I> {
+export function defineResolvedDecision<I>(spec: ResolvedDefinition<I>): ResolvedDefinition<I> {
   return captureDefinition(spec, false);
 }
 
@@ -54,7 +54,7 @@ function captureDefinition<I, T extends CompactTier>(
     )
   )
     bad("unknown definition feature");
-  if (!Array.isArray(spec.tiers) || !spec.tiers.length || !jsonV2(spec.tiers)) bad("invalid tiers");
+  if (!Array.isArray(spec.tiers) || !spec.tiers.length || !isJsonValue(spec.tiers)) bad("invalid tiers");
   const ids = new Set<string>();
   for (const entry of spec.tiers) {
     const t: Partial<Tier> = entry;
@@ -87,15 +87,15 @@ function captureDefinition<I, T extends CompactTier>(
       !/^[0-9A-Za-z][0-9A-Za-z.\-_]*$/.test(t.version) ||
       t.id !== `${t.provider}/${t.model}@${t.version}` ||
       ids.has(t.id) ||
-      !oneOfV2(t.camp, ["systemone", "decisions"]) ||
+      !oneOf(t.camp, ["systemone", "decisions"]) ||
       !Array.isArray(t.questionTypes) ||
-      t.questionTypes.some((q) => !oneOfV2(q, ["noul", "choice", "score"])) ||
+      t.questionTypes.some((q) => !oneOf(q, ["noul", "choice", "score"])) ||
       new Set(t.questionTypes).size !== t.questionTypes.length
     )
       bad("invalid or duplicate tier identity/types");
     ids.add(t.id!);
   }
-  const issue = requestIssueV2({
+  const check = checkDecisionRequest({
     family: "systemone",
     model: "definition",
     state: {},
@@ -103,7 +103,7 @@ function captureDefinition<I, T extends CompactTier>(
     acceptance: "strict",
     captureRaw: false,
   });
-  if (issue !== null) bad(issue.message);
+  if (check.type !== "valid") bad(check.message);
   for (const q of spec.questions) {
     const allowed = [
       "id",

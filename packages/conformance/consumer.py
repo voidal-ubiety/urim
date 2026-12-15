@@ -37,7 +37,7 @@ from urim import (
     serialize_execution_lock,
 )
 from urim.boundary import to_json
-from urim.decision_types import AnsweredV2, ChoiceAnswerV2
+from urim.decision_types import AnsweredQuestion, ChoiceAnswer
 
 
 async def main() -> None:
@@ -157,7 +157,6 @@ async def main() -> None:
         assert sends == 0
 
         assert HookIds.__name__ == "HookIds"
-        assert not hasattr(urim, "HookIdsV2")
         assert not hasattr(RoutingPolicy, "builder")
         hook_ids = HookIds(input="ticket-1", transport="mock-1")
         client = UrimClient(
@@ -201,8 +200,8 @@ async def main() -> None:
     assert result.ok and result.envelope is not None, result
     assert sends == len(result.attempts) == 1
     team = result.envelope.outcomes[0]
-    assert isinstance(team, AnsweredV2) and team.status == OutcomeStatus.ANSWERED.value
-    assert isinstance(team.answer, ChoiceAnswerV2) and team.answer.selected_option_id == "billing"
+    assert isinstance(team, AnsweredQuestion) and team.status == OutcomeStatus.ANSWERED.value
+    assert isinstance(team.answer, ChoiceAnswer) and team.answer.selected_option_id == "billing"
     assert json.dumps(FailureReason.PROVIDER_UNAVAILABLE) == '"provider_unavailable"'
     assert read_decision_envelope(json.loads(json.dumps(to_json(result.envelope))))[0]
     print(team.answer.selected_option_id, len(result.attempts))

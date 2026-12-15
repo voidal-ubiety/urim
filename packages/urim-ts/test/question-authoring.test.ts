@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   CapabilitySupport,
+  Choice,
+  Noul,
+  Score,
+  readBoolean,
   ErrorCode,
   NativeCamp,
   OutcomeStatus,
@@ -14,7 +18,7 @@ import {
   type ChoiceQuestion,
   type OrdinalQuestion,
   type Question,
-  type RequestV2,
+  type DecisionRequest,
   type RoutingPolicy,
 } from "@voidal-ubiety/urim";
 import { httpAdapter } from "@voidal-ubiety/urim/adapters";
@@ -49,7 +53,30 @@ const ordinal: OrdinalQuestion<Level> = {
     { id: Level.High, description: "Urgent" },
   ],
 };
-const questions: readonly Question[] = [binary, choice, ordinal];
+const review: Noul = Noul({
+  id: binary.id,
+  instructions: binary.instructions,
+  criteria,
+});
+const team: Choice<Queue> = Choice({
+  id: choice.id,
+  instructions: choice.instructions,
+  options: choice.options,
+});
+const severity: Score<Level> = Score({
+  id: ordinal.id,
+  instructions: ordinal.instructions,
+  levels: ordinal.levels,
+});
+const questions: readonly Question[] = [review, team, severity];
+
+test("Choice, Noul and Score preserve the ordered question shapes", () => {
+  assert.deepEqual(questions, [binary, choice, ordinal]);
+  assert.equal(review.kind, QuestionKind.Noul);
+  assert.equal(severity.kind, QuestionKind.Score);
+  assert.equal(Noul({ id: "urgent", instructions: "Time sensitive?" }).criteria, null);
+});
+
 const malformed = { ...choice, levels: ordinal.levels };
 if (false) {
   // @ts-expect-error Choice rejects a levels field through structural assignment.
@@ -97,17 +124,19 @@ test("ordered questions return checked application choices", async () => {
       },
     ],
   };
+  let probability = 0.95;
   const client = new UrimClient({
     routing,
     adapters: [httpAdapter(FAKE_SYSTEMONE)],
     credentials: { [FAKE_PROVIDER]: "fixture-only" },
     fetch: async (_url, request) => {
       assert.deepEqual(JSON.parse(String(request?.body)).questions.severity.criteria, ["Can wait", "Urgent"]);
+      if (probability < 0) return Response.json({}, { status: 401 });
       return Response.json({
         model: "jev-1.14.0",
         usage: { input_tokens: 5, output_tokens: 0 },
         answers: {
-          flag: { type: "noul", noul: 0.95 },
+          flag: { type: "noul", noul: probability },
           team: {
             type: "choice",
             choice: "billing",
@@ -127,11 +156,23 @@ test("ordered questions return checked application choices", async () => {
   });
   const result = await client.decide(definition, { text: "synthetic" });
   assert.ok(result.ok);
-  const queue: Queue | undefined = readAnswer(result, choice)?.selectedOptionId;
-  const level: Level | null | undefined = readAnswer(result, ordinal)?.selectedOptionId;
+  const queue: Queue | undefined = readAnswer(result, team)?.selectedOptionId;
+  const level: Level | null | undefined = readAnswer(result, severity)?.selectedOptionId;
   const scoreValue: number | undefined = readAnswer(result, ordinal)?.nativeValue;
   assert.deepEqual([queue, level, scoreValue], [Queue.Billing, Level.High, 0.8]);
   assert.deepEqual(readAnswer(result, binary), { selectedOptionId: "yes", nativeValue: 0.95 });
+  assert.equal(readBoolean(result, review), true);
+  assert.equal(readBoolean(result, { ...review, id: "missing" }), undefined);
+  for (const p of [0, 0.49, 0.5, 1]) {
+    probability = p;
+    const next = await client.decide(definition, { text: "synthetic" });
+    assert.deepEqual(readAnswer(next, review), { selectedOptionId: p >= 0.5 ? "yes" : "no", nativeValue: p });
+    assert.equal(readBoolean(next, review), p >= 0.5);
+  }
+  probability = -1;
+  const failed = await client.decide(definition, { text: "synthetic" });
+  assert.ok(!failed.ok && failed.error.type === ErrorCode.Auth);
+  assert.equal(readBoolean(failed, review), undefined);
   const withoutLevel = {
     ...result,
     envelope: {
@@ -162,7 +203,7 @@ test("ordered questions return checked application choices", async () => {
 });
 
 if (false) {
-  const request: RequestV2 = {
+  const request: DecisionRequest = {
     family: "systemone",
     model: "jev",
     state: {},

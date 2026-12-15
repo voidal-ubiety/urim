@@ -59,11 +59,13 @@ cmd_check() {
 
 py_build() {  # $1 = out dir
   if [ "${DEV_DRY_RUN:-}" = 1 ] || "$vpy" -c 'import build' 2>/dev/null; then
-    run "$vpy" -m build --sdist --wheel --outdir "$1" "$py_dir"
+    # The default builds the wheel from the sdist in a clean build directory.
+    run "$vpy" -m build --outdir "$1" "$py_dir"
   else
     echo "(python 'build' not installed; wheel only via pip; run scripts/dev setup for the sdist)"
     run "$vpy" -m pip wheel -q --no-deps --wheel-dir "$1" "$py_dir"
   fi
+  run "$vpy" "$root/scripts/check-wheel.py" "$py_dir/src/urim" "$1"/urim-*.whl
 }
 
 cmd_build() {

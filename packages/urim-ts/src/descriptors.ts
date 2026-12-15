@@ -4,6 +4,7 @@
 // Anything the research marks UNKNOWN is null here and tagged TODO(vendor-fact); null means "use the
 // conservative generic behaviour", never a guess.
 import type { ErrorType } from "./errors.ts";
+import type { Question } from "./question.ts";
 import type { Camp, Tier } from "./types.ts";
 
 /** How the credential travels. `env` is the NAME of the variable; the value is read at send time only. */
@@ -72,6 +73,7 @@ export const Provider = Object.freeze({
   Google: "google",
   AWS: "aws",
   Cloudflare: "cloudflare",
+  Fastino: "fastino",
   Perplexity: "perplexity",
   Microsoft: "microsoft",
 } as const);
@@ -82,6 +84,26 @@ export const ORDERED_HTTP_PROVIDERS = Object.freeze([
   Provider.LiquidAI,
   Provider.Perplexity,
 ] as const);
+
+const FASTINO_GLIDE_MODEL = "fastino/GLiDE";
+const FASTINO_GLIDE_ENDPOINT = "https://api.fastino.ai/v1/systemone";
+
+export function isFastinoGlideScope(
+  model: string,
+  url: string,
+  apiVersion: string | null,
+  headers: Readonly<Record<string, string>>,
+  questions: readonly Question[],
+): boolean {
+  return (
+    model === FASTINO_GLIDE_MODEL &&
+    url === FASTINO_GLIDE_ENDPOINT &&
+    apiVersion === null &&
+    Object.keys(headers).length === 0 &&
+    questions.length === 1 &&
+    questions[0]?.kind === "choice"
+  );
+}
 
 export const GEMINI_DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
 export const GEMINI_DECISIONS_MODEL = "gemini-decision-1";
@@ -128,6 +150,45 @@ export const isMicrosoftDecisionsScope = (provider: string, url: string, version
   version === "v1" &&
   url.endsWith(MICROSOFT_DECISIONS_PATH) &&
   microsoftDecisionsEndpoint(url.slice(0, -MICROSOFT_DECISIONS_PATH.length)) === url;
+
+// Exact D1 selectors reviewed for the System One images array. A family prefix is insufficient.
+const liquidImageModels = Object.freeze(["d1.2", "d1.3", "d1.3-ultra"]);
+
+// Direct Decision API selectors. Keep discovery separate from descriptor hashes and capability grants.
+const catalog = new Map<string, readonly string[]>([
+  [Provider.TypeSafe, Object.freeze(["jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"])],
+  [Provider.OpenAI, Object.freeze(["gpt-6-luna"])],
+  [Provider.LiquidAI, liquidImageModels],
+  [Provider.Perplexity, Object.freeze([
+    "pplx-decider-v1.3",
+    "pplx-decider-flash-v1.3",
+    "pplx-decider-latest",
+    "pplx-decider-flash-latest",
+    "perplexity/pplx-decider-latest",
+    "perplexity/pplx-decider-flash-latest",
+    "pplx-decider-v1.2",
+    "pplx-decider-v1-27b",
+    "pplx-decider-v1.1-27b",
+  ])],
+]);
+
+/** Reviewed direct selectors in this package. Each operation still needs a scoped routing target. */
+export function decisionModels(provider: string): readonly string[] {
+  return catalog.get(provider) ?? [];
+}
+
+/** Only explicit lifecycle decisions block a caller pin. Never substitute a model. */
+export function inactiveModelReason(provider: string, model: string): string | undefined {
+  const name = model.trim().toLowerCase();
+  if (provider === Provider.LiquidAI) {
+    if (name === "d1" || name === "d1.1") return `Liquid ${name} is deprecated. Review d1.2.`;
+    if (name === "d1-ultra") return "Liquid d1-ultra is deprecated. Review d1.3-ultra.";
+    if (name === "d1.2-ultra") return "Liquid d1.2-ultra is on hold pending lifecycle confirmation.";
+  }
+  if (provider === Provider.Perplexity && name.replace(/^perplexity\//, "") === "pplx-decider-flash-v1.2")
+    return "Perplexity pplx-decider-flash-v1.2 is deprecated. Review pplx-decider-flash-v1.3 or pplx-decider-flash-latest.";
+  return undefined;
+}
 
 export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
   google: {
@@ -278,7 +339,7 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
   fastino: {
     provider: "fastino",
     camp: "systemone",
-    url: "https://api.fastino.ai/v1/systemone",
+    url: FASTINO_GLIDE_ENDPOINT,
     auth: [
       {
         header: "x-api-key",
@@ -288,7 +349,7 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
       bearer("FASTINO_API_KEY"),
     ],
     modelNaming: "registry",
-    models: { GLiDE: { wire: "fastino/GLiDE", answeredAs: ["glide", "fastino/GLiDE"] } }, // F2
+    models: { GLiDE: { wire: FASTINO_GLIDE_MODEL, answeredAs: ["glide", FASTINO_GLIDE_MODEL] } }, // F2
     servedModelHeader: "x-fastino-served-model",
     requestIdHeader: null, // TODO(vendor-fact): request id
     errors: {
@@ -357,7 +418,7 @@ export const header = (headers: Readonly<Record<string, string>>, name: string):
 export const jevImageHeader = "typesafe-danger-zone-images";
 export function nativeImageBinding(provider: string, model: string) {
   if (provider === "typesafe" && model === "jev-preview") return "asset";
-  if (provider === "liquid" && model === "d1.2") return "images";
+  if (provider === Provider.LiquidAI && liquidImageModels.includes(model)) return "images";
   if (provider === "openai" && model === "gpt-6-luna") return "content";
   return null;
 }
