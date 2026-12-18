@@ -180,10 +180,33 @@ distinguishes default and header-enabled context limits. Exact native token/cont
 requires an applicable measurement/admission mechanism; guessed token ratios do not establish it.
 No new live/model/account or immutable serving-revision evidence was collected.
 
+### Perplexity Guardian selection
+
+For a security review, choose `guardian-1-decider` to keep the model version fixed.
+Use `guardian-decider-latest` to evaluate the current version. The [direct API](https://docs.perplexity.ai/docs/decisions/guardian#models)
+also accepts the `perplexity/` prefix on either name. It echoes the requested ID,
+so an alias response cannot establish which version ran. Recheck thresholds
+before changing a pin.
+
+Use `decisionModels(Provider.Perplexity)` or `decision_models(Provider.PERPLEXITY)`
+to list the available selectors. Set the same ID on the tier and its capability
+profile. Urim supports Noul, Choice and Score on this route. For a PNG or JPEG,
+set `imageField` or `image_field` to the input field containing the data URL.
+Urim places the image part in that field within `state` on the direct
+`https://api.perplexity.ai/v1/decisions` endpoint. Other selectors retain their
+existing image support.
+
+### Jev model selection
+
+Use `decisionModels(Provider.TypeSafe)` in TypeScript or `decision_models(Provider.TYPESAFE)`
+in Python to list direct selectors. On December 18, 2026 the [provider alias table](https://docs.typesafe.ai/models#aliases)
+mapped `jev-preview` to `jev-1.16.0` and `jev-latest` to `jev-1.14.0`.
+Archived preview replies can identify 1.14. Pin an exact ID to select a fixed version.
+
 ### Jev image input
 
-For `jev-preview` with an image field, set the following member on both the routing target
-and its capability profile. The SDK compares those scopes before compiling the request.
+For `jev-1.14.0`, `jev-1.16.0` or `jev-preview` with an image field, set the following
+member on both the routing target and its capability profile. The SDK compares those scopes before compiling the request.
 Missing, disabled, or mismatched headers prevent dispatch.
 
 ```json

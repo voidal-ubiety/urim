@@ -8,7 +8,6 @@
     "openai/gpt-6-luna@0.0.0": { "perMInputTokens": 0.10, "perMOutputTokens": 0, "currency": "USD", "source": "https://developers.openai.com/api/docs/guides/decisions", "note": "uncached input; cache and regional multipliers not modelled" },
     "fastino/GLiDE@1": { "perMInputTokens": 0.04, "perMOutputTokens": 0, "currency": "USD", "source": "https://docs.fastino.ai/concepts/glide.md" },
     "inception/mercury-decide@launch": { "perMInputTokens": 0.02, "perMOutputTokens": 0, "currency": "USD", "source": "https://docs.inceptionlabs.ai/get-started/models.md", "note": "launch price (50% off); regular 0.04" },
-    "microsoft/*": { "perMInputTokens": null, "perMOutputTokens": null, "currency": "USD", "source": null, "note": "TODO(vendor-fact): no official price" },
     "liquid/*": { "perMInputTokens": null, "perMOutputTokens": null, "currency": "USD", "source": null, "note": "TODO(vendor-fact): pricing page number unknown" }
   }
 }

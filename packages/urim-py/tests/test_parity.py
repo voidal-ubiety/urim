@@ -7,6 +7,7 @@ from fake_systemone import FAKE_PROVIDER
 from urim import (
     DESCRIPTORS,
     build_envelope,
+    decision_models,
     decode_reply,
     emit,
     encode_request,
@@ -17,9 +18,37 @@ from urim import (
 )
 from urim.boundary import to_json
 from urim.camps import DecodedOk
+from urim.lock import descriptor_hash_for
 from urim.types import Attempt, WireReply
 
 CODEC = load(SHARED / "codec.vectors.json")
+
+
+def test_jev_pins_and_current_and_historical_preview_replies():
+    provider = load(SHARED.parent / "conformance/built-in-providers.json")["systemone"]["provider"]
+    fixture = load(SHARED.parent / "conformance/model-lifecycle.json")
+    body = next(c["body"] for c in CODEC["decode"] if c["name"] == "systemone triage ok")
+    for selector in [*fixture["catalog"]["jev"], "jev@1.16.0", "jev@1.14.0", "jev@1.13.0"]:
+        model, _, version = selector.partition("@")
+        target = tier(
+            provider=provider,
+            model=model,
+            version=version or "fixture",
+            camp="systemone",
+            question_types=["noul", "choice"],
+        )
+        wire = selector.replace("@", "-")
+        assert descriptor_hash_for(target) == fixture["jevRevision"]
+        assert encode_request(TRIAGE, target, {}).body["model"] == wire
+        for returned in ("jev-1.13.0", "jev-1.14.0", "jev-1.16.0", "jev-unreviewed"):
+            allowed = returned == fixture["jevAliases"].get(wire, wire) or (
+                wire == "jev-preview" and returned == "jev-1.14.0"
+            )
+            decoded = decode_reply(TRIAGE, target, WireReply(200, {}, {**body, "model": returned}))
+            assert isinstance(decoded, DecodedOk) == allowed, (selector, returned)
+            if not isinstance(decoded, DecodedOk):
+                assert decoded.error.type == "lock_violation"
+    assert list(decision_models(provider)) == fixture["catalog"]["jev"]
 
 
 def test_legacy_decider_aliases_accept_echoes_and_known_versioned_replies():
@@ -117,3 +146,18 @@ def test_descriptor_table_rows_match_ts_source():
     for provider, desc in DESCRIPTORS.items():
         if provider != FAKE_PROVIDER:  # test-only descriptor, not in the shipped table
             assert desc.url in src, provider
+
+
+def test_guardian_selectors_preserve_pins_and_require_exact_echoes():
+    fixture = load(SHARED.parent / "conformance/model-lifecycle.json")
+    provider = "perplexity"
+    assert list(decision_models(provider)) == fixture["catalog"][provider]
+    body = next(c["body"] for c in CODEC["decode"] if c["name"] == "systemone triage ok")
+    for model in (name for name in fixture["catalog"][provider] if "guardian" in name):
+        target = tier(provider=provider, model=model, version="1", camp="systemone", question_types=["noul", "choice"])
+        assert "urim/http-3/" + descriptor_hash_for(target) == fixture["adapterRevisions"][provider]
+        assert encode_request(TRIAGE, target, {}).body["model"] == model
+        assert isinstance(decode_reply(TRIAGE, target, WireReply(200, {}, {**body, "model": model})), DecodedOk)
+        mismatch = decode_reply(TRIAGE, target, WireReply(200, {}, {**body, "model": "pplx-decider-latest"}))
+        assert not isinstance(mismatch, DecodedOk)
+        assert mismatch.error.type == "lock_violation"

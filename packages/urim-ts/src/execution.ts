@@ -24,7 +24,6 @@ import {
   inactiveModelReason,
   isCloudflareClefScope,
   isGeminiDecisionsScope,
-  isMicrosoftDecisionsScope,
 } from "./descriptors.ts";
 import { isRecordedTransport } from "./recorded-transport.ts";
 import { sendOnce } from "./client.ts";
@@ -620,16 +619,10 @@ export function createPolicyRuntime(deps: PolicyClientOptions) {
         c.compiled.wire.url,
         c.compiled.apiVersion,
       );
-      const microsoftDecisions = isMicrosoftDecisionsScope(
-        tier.provider,
-        c.compiled.wire.url,
-        c.compiled.apiVersion,
-      );
       const decodeOptions = {
         unavailableSentinel,
         geminiDecisions,
         cloudflareClefRest,
-        microsoftDecisions,
       };
       let decoded = sent.ok
         ? decodeDecisionReply(c.compiled.request, tier, sent.reply, decodeOptions)

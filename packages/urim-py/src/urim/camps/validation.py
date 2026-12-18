@@ -17,9 +17,7 @@ def _unit(v: Any) -> bool:
     return n is not None and 0 <= n <= 1
 
 
-def _validate_one(
-    q: Question, a: dict[str, Any], family: str, sentinel: bool, ids: Sequence[str], optional_score_legend: bool
-) -> str | None:
+def _validate_one(q: Question, a: dict[str, Any], family: str, sentinel: bool, ids: Sequence[str]) -> str | None:
     if family == "decisions" and a.get("type") == "refusal":
         return None
     expected = "predicate" if q.type == "noul" and family == "decisions" else q.type
@@ -39,11 +37,7 @@ def _validate_one(
         score = num(a.get("score"))
         if score is None or not 0 <= score <= len(ids) - 1:
             return "expected score is outside the requested index range"
-        if (
-            family == "systemone"
-            and (not optional_score_legend or "legend" in a)
-            and a.get("legend") != {str(i): q.options[id] for i, id in enumerate(ids)}
-        ):
+        if family == "systemone" and a.get("legend") != {str(i): q.options[id] for i, id in enumerate(ids)}:
             return "score legend differs from the requested criteria"
     p = a.get("probabilities")
     if not isinstance(p, dict if family == "systemone" else list):
@@ -95,7 +89,6 @@ def validate_native_questions(
     *,
     unavailable_sentinel: bool = False,
     option_order: Mapping[str, Sequence[str]] | None = None,
-    optional_score_legend: bool = False,
 ) -> tuple[Mapping[str, dict[str, Any]] | None, str | None]:
     """Validate the exact order supplied by a compiled response context, preserving V1 defaults."""
     if not isinstance(body, dict) or "answers" not in body:
@@ -121,7 +114,7 @@ def validate_native_questions(
         ids = list(q.options) if option_order is None else list(option_order.get(name, q.options))
         if len(ids) != len(q.options) or len(set(ids)) != len(ids) or set(ids) != set(q.options):
             return None, f'question "{name}": invalid explicit option order'
-        issue = _validate_one(q, answers[name], family, unavailable_sentinel, ids, optional_score_legend)
+        issue = _validate_one(q, answers[name], family, unavailable_sentinel, ids)
         if issue is not None:
             return None, f'question "{name}": {issue}'
     return answers, None

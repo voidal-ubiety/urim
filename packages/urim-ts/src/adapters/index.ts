@@ -10,13 +10,10 @@ import {
   inactiveModelReason,
   isFastinoGlideScope,
   Provider,
-  MICROSOFT_DECISIONS_PATH,
   cloudflareClefEndpoint,
   header,
   isCloudflareClefScope,
   isGeminiDecisionsScope,
-  isMicrosoftDecisionsScope,
-  microsoftDecisionsEndpoint,
   type Descriptor,
 } from "../descriptors.ts";
 import { UrimError, type ErrorType } from "../errors.ts";
@@ -324,92 +321,6 @@ export function cloudflareClef({
         );
       }
       return transport.sendCompiled(compiled, io);
-    },
-  });
-}
-
-export type MicrosoftDecisionsOptions = {
-  readonly resourceEndpoint: string;
-  readonly deployment: string;
-} & (
-  | { readonly auth?: "api-key"; readonly getToken?: never }
-  | {
-      readonly auth: "entra";
-      readonly getToken?: (scope: string, signal: AbortSignal) => string | Promise<string>;
-    }
-);
-
-const microsoftTokenScope = "https://cognitiveservices.azure.com/.default";
-
-/** Send text and JSON decisions to an existing Microsoft-Decision-1.1 deployment. */
-export function microsoftDecisions({
-  resourceEndpoint,
-  deployment,
-  auth = "api-key",
-  getToken,
-}: MicrosoftDecisionsOptions): DecisionAdapter & { readonly endpoint: string } {
-  const endpoint = microsoftDecisionsEndpoint(resourceEndpoint);
-  const descriptor = DESCRIPTORS["microsoft"]!;
-  const credential = descriptor.auth.find(
-    (spec) => spec.header === (auth === "api-key" ? "api-key" : "authorization"),
-  );
-  if (
-    endpoint === null ||
-    typeof deployment !== "string" ||
-    !deployment ||
-    /[^A-Za-z0-9_.-]/.test(deployment) ||
-    (auth !== "api-key" && auth !== "entra") ||
-    credential === undefined ||
-    (getToken !== undefined && (auth !== "entra" || typeof getToken !== "function"))
-  ) {
-    throw new UrimError(
-      "invalid_definition",
-      "Microsoft Decisions requires a direct Foundry resource, deployment and valid auth mode",
-    );
-  }
-  const transport = httpAdapter({
-    ...descriptor,
-    url: endpoint,
-    auth: [credential],
-    requestIdHeader: "apim-request-id",
-  });
-  const revision =
-    transport.revision +
-    "/foundry-1/" +
-    sha256(canonicalize({ deployment, refresh: getToken !== undefined }));
-  return Object.freeze({
-    provider: "microsoft",
-    endpoint,
-    revision,
-    ...(getToken === undefined ? { credentialEnv: credential.env } : {}),
-    async sendCompiled(compiled: CompiledRequest, io: Parameters<DecisionAdapter["sendCompiled"]>[1]) {
-      const { request, wire, apiVersion } = compiled;
-      if (
-        wire.url !== endpoint ||
-        wire.path !== MICROSOFT_DECISIONS_PATH ||
-        wire.camp !== "systemone" ||
-        request.family !== "systemone" ||
-        request.model !== deployment ||
-        !isMicrosoftDecisionsScope("microsoft", wire.url, apiVersion) ||
-        Object.keys(wire.headers).length !== 0 ||
-        !scopedSystemOneBody(wire.body, deployment)
-      ) {
-        throw new UrimError(
-          "invalid_definition",
-          "routing target differs from the scoped Microsoft Foundry deployment",
-          { tier: wire.tierId },
-        );
-      }
-      if (io.signal.aborted) throw new UrimError("cancelled", "aborted before send", { tier: wire.tierId });
-      if (getToken === undefined || io.credentialOverride) return transport.sendCompiled(compiled, io);
-
-      let token: string;
-      try {
-        token = await getToken(microsoftTokenScope, io.signal);
-      } catch {
-        throw new UrimError("auth", "Microsoft Entra token acquisition failed", { tier: wire.tierId });
-      }
-      return transport.sendCompiled(compiled, { ...io, credential: token });
     },
   });
 }

@@ -29,18 +29,16 @@ from .decision_types import (
 from .descriptors import (
     DESCRIPTORS,
     JEV_IMAGE_HEADER,
-    MICROSOFT_DECISIONS_PATH,
     Provider,
     is_cloudflare_clef_scope,
     is_fastino_glide_scope,
     is_gemini_decisions_scope,
-    is_microsoft_decisions_scope,
+    model_spec_for,
     native_image_binding,
 )
 from .errors import Issue
 from .freeze import deep_freeze
 from .jsonfmt import stringify
-from .question import Question
 from .request_validation import decision_request_issue
 from .types import Camp
 from .validation import is_count, is_json_value
@@ -147,30 +145,6 @@ def _state_size(state: Any) -> tuple[int, int, int]:
     return depth, values, len(stringify(state).encode("utf-8"))
 
 
-_FOUNDRY_IMAGE_REFERENCE = re.compile(r"(?:^|[^A-Za-z0-9_])image:\S|\[[A-Za-z0-9_.-]+\]")
-
-
-def _has_foundry_image_reference(value: Any) -> bool:
-    # Foundry examples use both image:name and bracketed keys such as [photo].
-    if isinstance(value, str):
-        return _FOUNDRY_IMAGE_REFERENCE.search(value) is not None
-    if isinstance(value, (list, tuple)):
-        return any(_has_foundry_image_reference(item) for item in value)
-    return isinstance(value, Mapping) and any(_has_foundry_image_reference(item) for item in value.values())
-
-
-def _has_foundry_question_image_reference(question: Question) -> bool:
-    if _has_foundry_image_reference(question.instructions):
-        return True
-    if question.kind == "binary":
-        criteria = question.criteria
-        return criteria is not None and (
-            _has_foundry_image_reference(criteria.yes) or _has_foundry_image_reference(criteria.no)
-        )
-    options = question.options if question.kind == "choice" else question.levels
-    return any(_has_foundry_image_reference(option.description) for option in options)
-
-
 def _failure(type: DecisionErrorType, message: str, path: str = "capability") -> CompileFailure:
     return CompileFailure(False, None, DecisionError(type, message, issues=(Issue(path, message),)))
 
@@ -241,8 +215,7 @@ def _compile_captured_request(
     except Exception:
         return _failure("invalid_definition", "missing or invalid scoped capability profile", qpath)
     desc = DESCRIPTORS.get(t.provider)
-    row = None if desc is None else desc.models.get(f"{t.model}@{t.version}", desc.models.get(t.model))
-    model = t.model if row is None else row.wire
+    model = t.model if desc is None else model_spec_for(desc, t).wire
     target = endpoint if endpoint is not None else None if desc is None else desc.url.replace("{model}", model)
     if (
         not _safe_url(target)
@@ -269,14 +242,11 @@ def _compile_captured_request(
         return _failure("invalid_definition", "Hosted Fastino GLiDE requires one scoped Choice question", qpath)
     gemini = is_gemini_decisions_scope(t.provider, model, str(target), p.api_version)
     cloudflare = is_cloudflare_clef_scope(t.provider, model, str(target), p.api_version)
-    microsoft = is_microsoft_decisions_scope(t.provider, str(target), p.api_version)
     if cloudflare and len(d.questions) > 64:
         return _failure("invalid_definition", "Cloudflare Clef Flash accepts at most 64 questions", qpath)
     for q in d.questions:
         kind = "noul" if q.kind == "binary" else "score" if q.kind == "ordinal" else "choice"
         path = f"questions.{q.id}"
-        if microsoft and _has_foundry_question_image_reference(q):
-            return _failure("invalid_definition", "Microsoft Foundry text scope cannot reference image assets", path)
         if cloudflare and (re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", q.id) is None or not q.instructions):
             return _failure(
                 "invalid_definition",
@@ -327,7 +297,7 @@ def _compile_captured_request(
     binding = native_image_binding(t.provider, model)
     remaining = dict(candidate["state"])
     if field is not None:
-        if binding is None:
+        if binding is None or (binding == "image_url" and (desc is None or target != desc.url)):
             return _failure("invalid_definition", "target has no supported image binding", json_name("image_field"))
         if binding == "asset" and actual_headers.get(JEV_IMAGE_HEADER) != "true":
             return _failure(
@@ -347,8 +317,6 @@ def _compile_captured_request(
             return _failure("invalid_input", "invalid image encoding or signature for the declared format", field)
         if not decoded.startswith(signature) or base64.b64encode(decoded).decode() != data:
             return _failure("invalid_input", "invalid image encoding or signature for the declared format", field)
-    if microsoft and _has_foundry_image_reference(request.state):
-        return _failure("invalid_input", "Microsoft Foundry text scope cannot reference image assets", "state")
     if request.family == "decisions":
         depth, values, nbytes = _state_size(remaining)
         if depth > 32 or values > 10_000 or nbytes > 262_144:
@@ -377,7 +345,7 @@ def _compile_captured_request(
             else:
                 item["criteria"] = [o["description"] for o in q["levels"]]
             body_questions[q["id"]] = item
-        body = (
+        body: dict[str, Any] = (
             {
                 "model": model,
                 "input": canonicalize(candidate["state"]),
@@ -390,12 +358,7 @@ def _compile_captured_request(
                 "questions": body_questions,
             }
         )
-        if microsoft:
-            path = MICROSOFT_DECISIONS_PATH
-        elif cloudflare:
-            path = urlsplit(str(target)).path
-        else:
-            path = "/v1beta/decisions" if gemini else "/v1/systemone"
+        path = urlsplit(str(target)).path if cloudflare else "/v1beta/decisions" if gemini else "/v1/systemone"
     else:
         body_questions_array = []
         for q in qs:
@@ -434,6 +397,8 @@ def _compile_captured_request(
                     }
                 },
             )
+        elif binding == "image_url":
+            body["state"] = {**remaining, field: {"type": "image_url", "image_url": {"url": image}}}
         elif binding == "images":
             body.update(state=remaining, images=[image])
         else:

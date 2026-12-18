@@ -52,7 +52,6 @@ test("token price with unknown token count -> cost null (never invented)", () =>
   });
   assert.equal(env.usage.cost, null);
 });
-test("null price (Microsoft, Liquid) -> cost null", () => {
-  assert.equal(vendorPrices.entries["microsoft/*"]?.perMInputTokens, null);
+test("null price (Liquid) -> cost null", () => {
   assert.equal(vendorPrices.entries["liquid/*"]?.perMInputTokens, null);
 });

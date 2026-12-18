@@ -8,6 +8,9 @@ Source versions are `@voidal-ubiety/urim@0.1.0-alpha.2` and `urim==0.1.0a2`.
 
 ### Added
 
+- Pin Jev with `jev-1.16.0` or set `model` to `jev` and `version` to `1.16.0`. Existing 1.14 and 1.13 pins stay in place. Use an explicit pin when you need repeatable model selection.
+- Select [Perplexity Guardian](https://docs.perplexity.ai/docs/decisions/guardian) for security detection with `guardian-1-decider` or `guardian-decider-latest`. Both also accept the `perplexity/` prefix.
+
 - Author questions with `Choice`, `Noul` and `Score` in both SDKs. Existing question imports remain available. Read a Noul as a boolean with `readBoolean` or `read_boolean`, or use the checked answer reader for yes/no and the original probability.
 - [Compare models and inspect saved trials](packages/CLI-EVAL.md) with `urim eval compare` and `urim eval inspect`. Both CLIs accept JSON booleans as Noul expectations. Reports keep the same `"yes"` and `"no"` labels.
 - Discover model selectors locally with `decisionModels` or `decision_models`. Inactive selectors stop before dispatch, including fallback targets. Recorded evaluations preserve historical selectors.
@@ -32,7 +35,6 @@ npm `0.1.0-alpha.1` (tag `alpha`) and PyPI `0.1.0a1`.
 - Paired offline examples for Jev, OpenAI Decisions, Liquid d1.2 and direct ungrounded Perplexity Decisions.
 - The CLI retains `urim providers` and help. The record-only `emit` and `fit` commands were removed.
 
-- Opt-in Microsoft-Decision-1.1 adapter for existing Foundry deployments with API-key or Entra authentication.
 - Opt-in Cloudflare Workers AI REST adapter for account-scoped Clef Flash JSON decisions in TypeScript and Python.
 - Opt-in Gemini Decisions v1beta adapter for text decisions in TypeScript and Python. The
   adapter serializes JSON object state as text and stops routing on whole-request safety blocks.

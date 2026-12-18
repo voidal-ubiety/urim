@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeRequest, decodeReply, tier } from "../src/index.ts";
+import { readFileSync } from "node:fs";
+import { descriptorHashFor } from "../src/lock.ts";
+import { decisionModels, encodeRequest, decodeReply, tier } from "../src/index.ts";
 import { triage, severity, JEV, OPENAI } from "./fixtures.ts";
 import {
   s1Body,
@@ -39,6 +41,31 @@ const sevLevels = [
     probability: 0.7,
   },
 ];
+
+test("Jev pins, current preview and historical replies preserve exact model selection", () => {
+  const { provider } = JSON.parse(readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8")).systemone;
+  const { catalog, jevRevision, jevAliases } = JSON.parse(readFileSync(new URL("../../conformance/model-lifecycle.json", import.meta.url), "utf8"));
+  for (const selector of [...catalog.jev, "jev@1.16.0", "jev@1.14.0", "jev@1.13.0"]) {
+    const [model, version = "fixture"] = selector.split("@");
+    const target = tier({
+      provider,
+      model,
+      version,
+      camp: "systemone",
+      questionTypes: ["noul", "choice"],
+    });
+    const wire = selector.replace("@", "-");
+    assert.equal(descriptorHashFor(target), jevRevision);
+    assert.equal((encodeRequest(triage, target, input).body as { model: string }).model, wire);
+    for (const returned of ["jev-1.13.0", "jev-1.14.0", "jev-1.16.0", "jev-unreviewed"]) {
+      const allowed = returned === (jevAliases[wire] ?? wire) || (wire === "jev-preview" && returned === "jev-1.14.0");
+      const decoded = decodeReply(triage, target, reply(triageOk(0.9, "data", returned)));
+      assert.equal(decoded.ok, allowed, [selector, returned].join(" → "));
+      if (!decoded.ok) assert.equal(decoded.error.type, "lock_violation");
+    }
+  }
+  assert.deepEqual(decisionModels(provider), catalog.jev);
+});
 
 // ---- systemone encode ----
 test("systemone encode: versioned wire model, instructions, noul true/false criteria, choice map", () => {
@@ -102,18 +129,6 @@ test("cloudflare: body model is clef-flash, URL carries @cf/cloudflare/clef-flas
     req.url,
     "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/clef-flash",
   );
-});
-test("microsoft: wire model is the deployment name (tier.model)", () => {
-  const ms = tier({
-    provider: "microsoft",
-    model: "my-decision-deploy",
-    version: "1",
-    camp: "systemone",
-    questionTypes: ["noul", "choice"],
-  });
-  const req = encodeRequest(triage, ms, input);
-  assert.equal((req.body as { model: string }).model, "my-decision-deploy");
-  assert.equal(req.url, "{endpoint}/providers/microsoft/v1/systemone");
 });
 test("fastino: sends fastino/GLiDE", () => {
   const f = tier({
@@ -366,4 +381,27 @@ test("decisions decode: usage surfaced", () => {
   );
   assert.ok(r.ok);
   assert.deepEqual(r.usage, { inputTokens: 800, outputTokens: 0 });
+});
+
+test("Guardian selectors preserve the pin, require exact echoes and leave the descriptor unchanged", () => {
+  const { catalog, adapterRevisions } = JSON.parse(
+    readFileSync(new URL("../../conformance/model-lifecycle.json", import.meta.url), "utf8"),
+  );
+  const provider = "perplexity";
+  assert.deepEqual(decisionModels(provider), catalog.perplexity);
+  for (const model of catalog.perplexity.filter((id: string) => id.includes("guardian"))) {
+    const target = tier({
+      provider,
+      model,
+      version: "1",
+      camp: "systemone",
+      questionTypes: ["noul", "choice"],
+    });
+    assert.equal("urim/http-3/" + descriptorHashFor(target), adapterRevisions.perplexity);
+    assert.equal((encodeRequest(triage, target, input).body as { model: string }).model, model);
+    assert.ok(decodeReply(triage, target, reply(triageOk(0.9, "data", model))).ok);
+    const mismatch = decodeReply(triage, target, reply(triageOk(0.9, "data", "pplx-decider-latest")));
+    assert.ok(!mismatch.ok);
+    assert.equal(mismatch.error.type, "lock_violation");
+  }
 });

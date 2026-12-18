@@ -764,7 +764,7 @@ async def compare_providers(args: Sequence[str], io: CliIo) -> int:
     ]
     pairs = [_summarize_pair(a["id"], b["id"], by_target) for a, b in combinations(listed, 2)]
     actions = analyze_actions(by_target, baseline, question.id, grader, rules)
-    summary = {
+    summary: dict[str, Any] = {
         "type": "summary",
         "planned": planned,
         "answered": counts["answered"],

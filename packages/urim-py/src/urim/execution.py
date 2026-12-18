@@ -44,7 +44,6 @@ from .descriptors import (
     inactive_model_reason,
     is_cloudflare_clef_scope,
     is_gemini_decisions_scope,
-    is_microsoft_decisions_scope,
 )
 from .errors import UrimError
 from .execution_lock import (
@@ -754,9 +753,6 @@ class PolicyClient:
             cloudflare_clef_rest = is_cloudflare_clef_scope(
                 tier.provider, c.compiled.request.model, c.compiled.wire.url, c.compiled.api_version
             )
-            microsoft_decisions = is_microsoft_decisions_scope(
-                tier.provider, c.compiled.wire.url, c.compiled.api_version
-            )
             decoded = (
                 None
                 if isinstance(sent, UrimError)
@@ -767,7 +763,6 @@ class PolicyClient:
                     unavailable_sentinel=unavailable_sentinel,
                     gemini_decisions=gemini_decisions,
                     cloudflare_clef_rest=cloudflare_clef_rest,
-                    microsoft_decisions=microsoft_decisions,
                 )
             )
             if decoded is not None and decoded.ok and _required_native_confidence:
@@ -803,7 +798,6 @@ class PolicyClient:
                     policy_rejected_ids=ids,
                     gemini_decisions=gemini_decisions,
                     cloudflare_clef_rest=cloudflare_clef_rest,
-                    microsoft_decisions=microsoft_decisions,
                 )
             error = (
                 (_data(sent) if isinstance(sent, UrimError) else None)

@@ -3,10 +3,6 @@
     "okCount": 7,
     "failing": [
       {
-        "provider": "microsoft",
-        "message": "microsoft: descriptor needs URL/auth options this slice does not support"
-      },
-      {
         "provider": "cloudflare",
         "message": "cloudflare: descriptor needs URL/auth options this slice does not support"
       },

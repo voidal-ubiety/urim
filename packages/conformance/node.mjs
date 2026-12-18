@@ -13,6 +13,8 @@ const a = await import(
     ? pathToFileURL(process.env.URIM_CONFORMANCE_ADAPTERS)
     : new URL("../urim-ts/src/adapters/index.ts", import.meta.url)
 );
+assert.ok(!Object.hasOwn(u.Provider, "Microsoft"));
+assert.ok(!Object.hasOwn(a, "microsoftDecisions"));
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const cases = read("../contracts/poc-1/cases.json").cases,
   wireCases = read("./wire-cases.json");
@@ -23,7 +25,6 @@ const perplexity = read("./perplexity-decider.json");
 const sagemaker = read("./sagemaker-decider.json");
 const gemini = read("./gemini-decisions.json");
 const clef = read("./cloudflare-clef.json");
-const foundry = read("./microsoft-foundry.json");
 const observations = [],
   sdkIdentities = [];
 const endpoint = (family) => "https://example.invalid/v1/" + family;
@@ -922,24 +923,26 @@ for (const { selector, reportedModel, pocVectors } of Object.values(providerCont
   }
 }
 async function lifecycleControls(question) {
-  const { catalog, inactive, adapterRevisions } = read("./model-lifecycle.json");
-  for (const [provider, model, hint] of inactive) {
-    const active = catalog[provider][0];
+  const { catalog, inactive, excluded, adapterRevisions } = read("./model-lifecycle.json");
+  for (const [provider, model, hint] of [...inactive, ...excluded]) {
+    const primary = catalog[provider] ? provider : "liquid";
+    const active = catalog[primary][0];
     for (const route of ["explicit", "default", "fallback"]) {
       const models = route === "fallback" ? [active, model] : [model];
-      const targets = models.map((selector) => controlTarget(
+      const tiers = models.map((model) => ({ provider: model === active ? primary : provider, model }));
+      const targets = tiers.map(({ provider, model: selector }) => controlTarget(
         "systemone",
         {
           provider,
           selector,
-          endpoint: u.DESCRIPTORS[provider].url,
-          source: u.DESCRIPTORS[provider].sources[0],
+          endpoint: u.DESCRIPTORS[provider]?.url ?? endpoint("systemone"),
+          source: u.DESCRIPTORS[provider]?.sources[0] ?? "https://example.invalid/docs",
         },
         { maxChoiceOptions: 3, maxOrdinalLevels: 4 },
       ));
       const definition = u.defineDecision({
         contract: "support.triage",
-        tiers: models.map((model) => ({ provider, model })),
+        tiers,
         input: { parse: (value) => ({ ok: true, value }), toJSONSchema: () => ({ type: "object" }) },
         questions: [question],
       });
@@ -2013,207 +2016,6 @@ async function cloudflareControls() {
 }
 await cloudflareControls();
 
-async function microsoftControls() {
-  const f = foundry,
-    jev = providerControls.systemone;
-  const input = { parse: (value) => ({ ok: true, value }), toJSONSchema: () => ({ type: "object" }) };
-  const limits = {
-    maxQuestions: 3,
-    maxChoiceOptions: 3,
-    maxOrdinalLevels: 3,
-  };
-  const backup = controlTarget("systemone", jev, limits);
-  const forbidden = "synthetic-sensitive-token-error";
-  const credentials = ["env-key", "other-key", "env-token", "explicit-token", "token-1", "token-2"];
-  const configure = (options) =>
-    a.microsoftDecisions({
-      resourceEndpoint: f.resourceEndpoint,
-      deployment: f.deployment,
-      ...options,
-    });
-  assert.throws(() => configure({ resourceEndpoint: "https://example.invalid" }), {
-    type: "invalid_definition",
-  });
-  assert.throws(() => configure({ resourceEndpoint: f.resourceEndpoint + "/api/projects/demo" }), {
-    type: "invalid_definition",
-  });
-  assert.throws(() => configure({ resourceEndpoint: f.resourceEndpoint + ":444" }), {
-    type: "invalid_definition",
-  });
-
-  for (const c of f.cases) {
-    const sends = [];
-    let tokenCalls = 0;
-    const getToken = async (scope, signal) => {
-      tokenCalls++;
-      assert.equal(scope, "https://cognitiveservices.azure.com/.default");
-      assert.equal(signal.aborted, false);
-      if (c.throw) throw new Error(forbidden);
-      return c.emptyToken ? "" : "token-" + tokenCalls;
-    };
-    const adapter = configure({
-      resourceEndpoint: (c.resource ?? f.resourceEndpoint) + "/",
-      auth: c.auth ?? "api-key",
-      ...(c.refresh ? { getToken } : {}),
-    });
-    assert.equal(adapter.endpoint, (c.resource ?? f.resourceEndpoint) + "/providers/microsoft/v1/systemone");
-    const model = c.model ?? f.deployment,
-      endpoint = c.targetEndpoint ?? adapter.endpoint;
-    const target = controlTarget(
-      "systemone",
-      {
-        provider: "microsoft",
-        selector: model,
-        endpoint,
-        source: f.source,
-      },
-      limits,
-    );
-    target.apiVersion = target.capability.apiVersion = c.version ?? f.apiVersion;
-    const questions = structuredClone(f.questions);
-    if (c.imageQuestion) questions[1].options[0].description = "Inspect image:photo.png";
-    if (c.imageInstructions) questions[0].instructions = "Inspect image:photo.png";
-    if (c.imageBinaryCriterion) questions[0].criteria[c.imageBinaryCriterion] = "Inspect image:photo.png";
-    if (c.imageOrdinal) questions[2].levels[1].description = "Visible damage in [photo]";
-    const definition = u.defineDecision({
-      contract: "support.triage",
-      input,
-      questions,
-      tiers: [
-        { provider: "microsoft", model },
-        { provider: jev.provider, model: jev.selector },
-      ],
-    });
-    const state = c.badInput
-      ? ""
-      : c.imageState
-        ? { report: "Inspect image:photo.png" }
-        : c.bracketImageState
-          ? { report: [{ attachment: "[photo]" }] }
-          : f.state;
-    const reply = structuredClone(f.reply);
-    if (c.omit) delete reply[c.omit];
-    if (c.badUsage) reply.usage.input_tokens = "bad";
-    if (c.returned) reply.model = c.returned;
-    if (c.legend) reply.answers.severity.legend = c.legend;
-    if (c.fakeRefusal) reply.answers.repeat = { type: "refusal", reason: forbidden };
-
-    const client = new u.UrimClient({
-      adapters: [adapter, a.httpAdapter(u.DESCRIPTORS[jev.provider])],
-      routing: {
-        targets: [target, backup],
-        captureRaw: c.id === "score-legend",
-        on: ["provider_unavailable"],
-      },
-      env: {
-        AZURE_API_KEY: "env-key",
-        AZURE_ENTRA_TOKEN: "env-token",
-        [jev.credentialEnv]: "mock-jev",
-      },
-      ...(c.override === undefined ? {} : { credentials: { microsoft: c.override } }),
-      fetch: async (url, init) => {
-        if (String(url) === jev.endpoint) {
-          sends.push("backup");
-          return Response.json({
-            ...f.reply,
-            model: jev.reportedModel,
-            answers: {
-              ...f.reply.answers,
-              severity: {
-                ...f.reply.answers.severity,
-                legend: {
-                  "0": "Minor",
-                  "1": "Major",
-                  "2": "Critical",
-                },
-              },
-            },
-          });
-        }
-        sends.push("microsoft");
-        if (c.sends === 0) return Response.json(reply);
-        assert.equal(String(url), adapter.endpoint, c.id);
-        assert.equal(init.method, "POST");
-        assert.equal(init.redirect, "error");
-        const headers = new Headers(init.headers);
-        const auth = c.repeat ? c.headers[1] + tokenCalls : c.headers?.[1];
-        assert.equal(headers.get(c.headers?.[0] ?? "api-key"), auth ?? "env-key");
-        assert.equal(headers.has(c.headers?.[0] === "authorization" ? "api-key" : "authorization"), false);
-        assert.deepEqual(JSON.parse(init.body), f.wire);
-        assert.ok(init.body.includes('"criteria":{"10":"Checkout","2":"Billing","1":"Accounts"}'));
-        return Response.json(c.status ? { error: { message: forbidden } } : reply, {
-          status: c.status ?? 200,
-          headers: {
-            "apim-request-id": "mock-foundry-request",
-            ...(c.status === 302 ? { location: "https://example.invalid" } : {}),
-          },
-        });
-      },
-    });
-
-    for (let call = 0; call < (c.repeat ?? 1); call++) {
-      const result = await client.decide(definition, state);
-      const error = result.error?.type ?? null;
-      const projection = projected(result);
-      if (c.attempts)
-        assert.deepEqual(
-          result.attempts.map((a) => a.outcome),
-          c.attempts,
-          c.id,
-        );
-      assert.deepEqual(
-        sends,
-        c.sends === 0
-          ? []
-          : c.attempts.length === 2
-            ? ["microsoft", "backup"]
-            : Array(call + 1).fill("microsoft"),
-        c.id,
-      );
-      assert.equal(error, c.error ?? (c.attempts.at(-1) === "ok" ? null : c.attempts[0]), c.id);
-      const trace = JSON.stringify(result);
-      assert.ok(
-        [forbidden, f.state.subject, ...credentials].every((value) => !trace.includes(value)),
-        c.id,
-      );
-      if (result.ok && c.attempts.length === 1) {
-        assert.deepEqual(projection.modelIdentity, {
-          requested: f.deployment,
-          returned: reply.model ?? null,
-          resolved: null,
-        });
-        assert.deepEqual(projection.usage, {
-          inputTokens: reply.usage?.input_tokens ?? null,
-          outputTokens: reply.usage?.output_tokens ?? null,
-        });
-        const [repeat, queue, severity] = projection.outcomes.map((row) => row.answer);
-        assert.equal(repeat.nativeValue, 0);
-        assert.equal(repeat.selectedOptionId, "no");
-        assert.equal(queue.selectedOptionId, "10");
-        assert.equal(queue.confidence.nativeValue, 0.74);
-        assert.deepEqual(
-          queue.distribution.map((row) => row.optionId),
-          ["10", "2", "1"],
-        );
-        assert.equal(severity.nativeValue, 1.65);
-        assert.equal(severity.selectedOptionId, "high");
-        assert.equal(severity.confidence.nativeValue, 0.61);
-        assert.ok(JSON.stringify(result).includes("mock-foundry-request"));
-        if (c.id === "score-legend") assert.deepEqual(result.envelope.raw, reply);
-        else assert.equal(Object.hasOwn(result.envelope, "raw"), false);
-      }
-      observations.push({
-        id: "microsoft/" + c.id + "/" + call,
-        sends: [...sends],
-        projection,
-        error,
-      });
-    }
-    const expectedTokenCalls = c.refresh && c.override === undefined ? (c.repeat ?? 1) : 0;
-    assert.equal(tokenCalls, expectedTokenCalls, c.id);
-  }
-}
-await microsoftControls();
 
 if (process.env.URIM_CONFORMANCE_IDENTITIES)
   writeFileSync(process.env.URIM_CONFORMANCE_IDENTITIES, JSON.stringify(sdkIdentities));

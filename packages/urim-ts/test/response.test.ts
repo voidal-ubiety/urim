@@ -355,3 +355,29 @@ test("a partial acceptance cannot be relabeled as strict", () => {
   };
   assert.equal(readDecisionEnvelope(frame).ok, false);
 });
+
+test("Guardian answers are bound to the requested selector across all three question kinds", () => {
+  for (const id of ["binary_upper", "string_choice", "ordinal_expectation"]) {
+    const { request, nativeReply } = contractCase(id);
+    for (const model of [
+      "guardian-1-decider",
+      "guardian-decider-latest",
+      "perplexity/guardian-1-decider",
+      "perplexity/guardian-decider-latest",
+    ]) {
+      const target = {
+        ...JEV,
+        provider: "perplexity",
+        model,
+      };
+      const decode = (returned: string) => decodeDecisionReply(
+        { ...request, model }, target, reply({ ...nativeReply!.body, model: returned }),
+      );
+      assert.ok(decode(model).ok);
+      const other = model === "guardian-1-decider" ? "guardian-decider-latest" : "guardian-1-decider";
+      const mismatch = decode(other);
+      assert.ok(!mismatch.ok);
+      assert.equal(mismatch.error.type, "nonconformant_response");
+    }
+  }
+});

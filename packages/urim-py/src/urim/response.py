@@ -43,10 +43,9 @@ from .decision_types import (
 from .descriptors import (
     CLOUDFLARE_CLEF_FLASH_MODEL,
     GEMINI_DECISIONS_MODEL,
-    MICROSOFT_DECISIONS_MODEL,
     Provider,
     descriptor_for,
-    header,
+    is_guardian_model,
 )
 from .envelope import EnvelopeDefinition, build_envelope
 from .envelope_reader import read_decision_envelope
@@ -92,9 +91,9 @@ def _cloudflare_application_error(body: dict[str, Any]) -> DecisionErrorType:
     return "invalid_request"
 
 
-def _native_metadata(body: dict[str, Any], gemini: bool, microsoft: bool) -> tuple[str | None, TokenCounts] | None:
+def _native_metadata(body: dict[str, Any], gemini: bool) -> tuple[str | None, TokenCounts] | None:
     model, usage = body.get("model"), body.get("usage")
-    if gemini or microsoft:
+    if gemini:
         if (model is not None and not isinstance(model, str)) or (usage is not None and not isinstance(usage, dict)):
             return None
         input_tokens = (
@@ -125,10 +124,8 @@ def decode_decision_reply(
     policy_rejected_ids: Sequence[str] = (),
     gemini_decisions: bool = False,
     cloudflare_clef_rest: bool = False,
-    microsoft_decisions: bool = False,
 ) -> DecodedReply:
-    scoped_microsoft = microsoft_decisions is True and tier.provider == "microsoft" and tier.camp == "systemone"
-    rid = header(reply.headers, "apim-request-id") if scoped_microsoft else request_id_of(tier, reply)
+    rid = request_id_of(tier, reply)
 
     def fail(
         kind: DecisionErrorType,
@@ -233,16 +230,15 @@ def decode_decision_reply(
         r["family"],
         unavailable_sentinel=unavailable_sentinel,
         option_order=order,
-        optional_score_legend=scoped_microsoft,
     )
     if native is None:
         return fail("nonconformant_response", issue or "invalid native answers")
-    metadata = _native_metadata(payload, scoped_gemini, scoped_microsoft)
+    metadata = _native_metadata(payload, scoped_gemini)
     if metadata is None:
         return fail("nonconformant_response", "missing or invalid native model/usage metadata")
     reported_model, token_usage = metadata
-    if scoped_microsoft and reported_model is not None and reported_model.lower() != MICROSOFT_DECISIONS_MODEL:
-        return fail("nonconformant_response", "Foundry returned a model other than Microsoft-Decision-1.1")
+    if is_guardian_model(tier.provider, r["model"]) and reported_model != r["model"]:
+        return fail("nonconformant_response", "Guardian did not echo the requested model")
     if tier.provider == Provider.FASTINO:
         if reported_model != "glide":
             return fail("nonconformant_response", "Fastino did not report the GLiDE engine")

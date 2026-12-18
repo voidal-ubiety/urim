@@ -1200,3 +1200,54 @@ test("import a default endpoint from a serialized Python routing target", () => 
   raw.targets[0].endpoint = false;
   assert.throws(() => urim.RoutingPolicy.fromJSON(raw), { type: urim.ErrorCode.InvalidDefinition });
 });
+
+for (const version of ["1.13.0", "1.14.0", "1.16.0"]) {
+  test(`Jev version ${version} binds only its own capability through planning and dispatch`, async () => {
+    const { provider, endpoint } = JSON.parse(
+      readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8"),
+    ).systemone;
+    const definition = urim.defineDecision({
+      contract: "versioned@1",
+      input,
+      questions,
+      tiers: [{ provider, model: "jev" }],
+    });
+    const wire = "jev-" + version;
+    const calls: string[] = [];
+    const makeClient = (model: string) => {
+      const capability = {
+        ...profile(JEV),
+        provider,
+        endpoint,
+        model,
+      } as urim.CapabilityProfile;
+      return new urim.UrimClient({
+        routing: { targets: [{ tierId: `${provider}/jev@${version}`, capability }] },
+        env: {},
+        credentials: { [provider]: "fixture-only" },
+        fetch: async (_url, init) => {
+          calls.push(JSON.parse(String(init?.body)).model);
+          return Response.json({
+            model: wire,
+            usage: { input_tokens: 1, output_tokens: 1 },
+            answers: { flag: { type: "noul", noul: 0.9 } },
+          });
+        },
+      });
+    };
+
+    const wrong = makeClient(version === "1.16.0" ? "jev-1.14.0" : "jev-1.16.0");
+    const rejected = await wrong.decide(definition, {});
+    assert.equal(rejected.error?.type, "invalid_definition");
+    assert.equal(rejected.attempts.length, 0);
+
+    const app = makeClient(wire);
+    const plan = app.explain(definition, {});
+    if (!plan.ok) assert.fail(plan.error.message);
+    assert.deepEqual(calls, []);
+    const result = await app.decide(definition, {});
+    assert.ok(result.ok, result.error?.message);
+    assert.deepEqual(calls, [wire]);
+    assert.equal(result.envelope?.modelIdentity.requested, wire);
+  });
+}
