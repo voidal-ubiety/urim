@@ -1139,3 +1139,56 @@ def test_round_trip_default_endpoint_for_cross_port_routing():
     serialized["targets"][0]["endpoint"] = False
     with pytest.raises(UrimError):
         urim.RoutingPolicy.from_json(serialized)
+
+
+@pytest.mark.parametrize("version", ["1.13.0", "1.14.0", "1.16.0"])
+@run
+async def test_jev_version_binds_only_its_own_capability_through_planning_and_dispatch(version):
+    registry = Path(__file__).resolve().parents[2] / "conformance/built-in-providers.json"
+    entry = json.loads(registry.read_text())["systemone"]
+    provider = entry["provider"]
+    definition = urim.define_decision(
+        contract="versioned@1",
+        input=urim.json_schema_adapter({"type": "object"}, lambda v: []),
+        questions=[urim.Noul(id="flag", instructions="Flag?")],
+        tiers=[{"provider": provider, "model": "jev"}],
+    )
+    wire = "jev-" + version
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["model"])
+        return httpx.Response(
+            200,
+            json={
+                "model": wire,
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+                "answers": {"flag": {"type": "noul", "noul": 0.9}},
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+
+        def make_client(model):
+            capability = replace(profile(JEV), provider=provider, endpoint=entry["endpoint"], model=model)
+            target = urim.RoutingTarget(f"{provider}/jev@{version}", capability)
+            return urim.UrimClient(
+                routing=urim.RoutingPolicy((target,)),
+                env={},
+                credentials={provider: "fixture-only"},
+                http=http,
+            )
+
+        wrong = make_client("jev-1.14.0" if version == "1.16.0" else "jev-1.16.0")
+        rejected = await wrong.decide(definition, {})
+        assert rejected.error.type == "invalid_definition"
+        assert not rejected.attempts
+
+        app = make_client(wire)
+        plan = app.explain(definition, {})
+        assert plan.ok, plan.error
+        assert not calls
+        result = await app.decide(definition, {})
+        assert result.ok, result.error
+        assert calls == [wire]
+        assert result.envelope.model_identity.requested == wire

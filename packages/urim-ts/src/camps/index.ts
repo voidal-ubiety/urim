@@ -2,7 +2,7 @@
 // wire model, error map, aliases and request-id header all come from descriptor data.
 import { UrimError } from "../errors.ts";
 import { classifyVendorReply } from "../classify.ts";
-import { descriptorFor, header, modelSpecFor } from "../descriptors.ts";
+import { descriptorFor, explicitModelSpec, header, modelSpecFor } from "../descriptors.ts";
 import type { Definition, Tier, WireReply, WireRequest } from "../types.ts";
 import * as decisions from "./decisions.ts";
 import * as systemone from "./systemone.ts";
@@ -64,7 +64,7 @@ export const decodeReply = (def: Definition, tier: Tier, reply: WireReply): Deco
   if (!decoded.ok) return { ok: false, error: withRequestId(decoded.error, requestId) };
   // Only tiers with an explicit descriptor model row are checked; no row = no documented alias list (no false alarms).
   // The served-model header (Fastino) is not compared: its value format is undocumented. TODO(vendor-fact)
-  const spec = d.models[`${tier.model}@${tier.version}`] ?? d.models[tier.model];
+  const spec = explicitModelSpec(d, tier);
   const stray =
     spec !== undefined && decoded.model !== null && !spec.answeredAs.includes(decoded.model)
       ? decoded.model

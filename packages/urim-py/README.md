@@ -80,6 +80,16 @@ This source build lists reviewed selectors for the four direct providers. Liquid
 `d1.2`, `d1.3` and `d1.3-ultra`. Match the exact ID to a routing target and capability
 profile for your operation. The list is local and makes no account or availability check.
 
+With the Jev provider from the first example, call `decision_models(provider)` to list the reviewed choices.
+For new evaluations we recommend pinning `jev-1.16.0`. Existing applications can
+keep `jev-1.14.0` or `jev-1.13.0`. Use the same ID in the definition's tier,
+the target ID and the capability profile. Test a new policy and lock separately
+against your labeled cases before changing an existing deployment.
+
+The [provider aliases](../contracts/poc-1/README.md#jev-model-selection) `jev-latest` and
+`jev-preview` can move. A lock on an alias preserves the requested name.
+The served version can change. Record the returned version when comparing confidence thresholds.
+
 An inactive pin, including a fallback, stops the decision with `invalid_definition` before
 dispatch. Review the suggested replacement and update your policy explicitly.
 Recorded comparisons keep their original selectors.
@@ -111,7 +121,7 @@ photo = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
 result = await client.decide(inspection, {"text": "Inspect the kit", "photo": photo})
 ```
 
-Use a scoped target for Jev `jev-preview`, OpenAI `gpt-6-luna`, or Liquid `d1.2`, `d1.3` or `d1.3-ultra`.
+Use a scoped target for Jev (`jev-1.14.0`, `jev-1.16.0` or `jev-preview`), OpenAI `gpt-6-luna`, or Liquid `d1.2`, `d1.3` or `d1.3-ultra`.
 For JPEG bytes, use the prefix `data:image/jpeg;base64,`. For Jev, configure the
 [image feature header](../contracts/poc-1/README.md#jev-image-input) on the target and its capability profile.
 The SDK sends the image in the provider's native request and preserves the remaining state.

@@ -11,7 +11,7 @@ const fail = (message: string): NativeValidation => ({ ok: false, message });
 const exactKeys = (value: Native, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
-function validateOne(q: Question, a: Native, family: Camp, sentinel: boolean, ids: readonly string[], optionalScoreLegend: boolean): string | null {
+function validateOne(q: Question, a: Native, family: Camp, sentinel: boolean, ids: readonly string[]): string | null {
   if (!Object.hasOwn(a, "type")) return "missing native kind";
   if (family === "decisions" && a["type"] === "refusal") return null;
   const expected = q.type === "noul" && family === "decisions" ? "predicate" : q.type;
@@ -27,7 +27,7 @@ function validateOne(q: Question, a: Native, family: Camp, sentinel: boolean, id
   if (q.type === "score") {
     const score = a["score"];
     if (!Object.hasOwn(a, "score") || typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > ids.length - 1) return "expected score is outside the requested index range";
-    if (family === "systemone" && (!optionalScoreLegend || Object.hasOwn(a, "legend"))) {
+    if (family === "systemone") {
       const legend = a["legend"];
       if (!Object.hasOwn(a, "legend") || !isRecord(legend) || !exactKeys(legend, ids.map((_, i) => String(i))) || ids.some((id, i) => legend[String(i)] !== q.options[id])) {
         return "score legend differs from the requested criteria";
@@ -73,7 +73,7 @@ export function validateNativeAnswers(def: Definition, body: unknown, family: Ca
 
 /** The response boundary can supply the exact order of a compiled request without changing V1 order. */
 export function validateNativeQuestions(questions: Definition["questions"], body: unknown, family: Camp,
-  sentinel = false, optionOrder?: ReadonlyMap<string, readonly string[]>, optionalScoreLegend = false): NativeValidation {
+  sentinel = false, optionOrder?: ReadonlyMap<string, readonly string[]>): NativeValidation {
   if (!isRecord(body) || !Object.hasOwn(body, "answers")) return fail("response has no native answers");
   const given = body["answers"];
   if (family === "systemone" ? !isRecord(given) : !Array.isArray(given)) return fail("wrong native answers shape");
@@ -90,7 +90,7 @@ export function validateNativeQuestions(questions: Definition["questions"], body
     if (answer === undefined) return fail(`question "${name}" not answered`);
     const ids = optionOrder?.get(name) ?? Object.keys(q.options);
     if (ids.length !== Object.keys(q.options).length || new Set(ids).size !== ids.length || ids.some(id => !Object.hasOwn(q.options, id))) return fail(`question "${name}": invalid explicit option order`);
-    const issue = validateOne(q, answer, family, sentinel, ids, optionalScoreLegend);
+    const issue = validateOne(q, answer, family, sentinel, ids);
     if (issue !== null) return fail(`question "${name}": ${issue}`);
   }
   return { ok: true, answers };

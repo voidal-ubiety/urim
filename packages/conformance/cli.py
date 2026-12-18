@@ -53,7 +53,7 @@ def check_cli(command: list[str], work: Path) -> bytes:
     assert b'from "@voidal-ubiety/urim"' in output and b"Jev_1_14_0" in output, output
 
     lifecycle = json.loads(Path(__file__).with_name("model-lifecycle.json").read_bytes())
-    for provider, model, hint in lifecycle["inactive"]:
+    for provider, model, hint in lifecycle["inactive"] + lifecycle["excluded"]:
         data = json.loads(registry.read_bytes())
         row = data["providers"][0]
         row["provider"] = provider

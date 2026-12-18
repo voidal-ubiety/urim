@@ -82,11 +82,6 @@ The [Cloudflare fixture](cloudflare-clef.json) covers the account-scoped Clef Fl
 endpoint. Its synthetic requests and replies exercise numeric choice wire order, the REST
 envelope, native model and usage metadata, permission denial, and capacity fallback.
 
-The [Microsoft Foundry fixture](microsoft-foundry.json) combines the documented direct
-System One endpoint with synthetic replies. Both ports check deployment scoping, explicit
-credential overrides, refreshed Entra tokens, image reference rejection, and binary,
-choice, and ordinal results. A native capture remains pending for the reply details.
-
 Source test wrappers run both drivers through the ordinary repository gate. A separate maintainer
 distribution check uses installed build tools and optional HTTPX. It builds an npm
 tarball/wheel offline, installs into temporary directories, resolves npm root/adapter exports,

@@ -12,7 +12,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypedDict
@@ -24,7 +24,6 @@ from .decision_types import CompiledRequest
 from .descriptors import (
     DESCRIPTORS,
     GENERIC_ERRORS,
-    MICROSOFT_DECISIONS_PATH,
     AuthSpec,
     Descriptor,
     Provider,
@@ -34,8 +33,6 @@ from .descriptors import (
     is_cloudflare_clef_scope,
     is_fastino_glide_scope,
     is_gemini_decisions_scope,
-    is_microsoft_decisions_scope,
-    microsoft_decisions_endpoint,
 )
 from .errors import ErrorType, UrimError
 from .jsonfmt import stringify
@@ -384,91 +381,6 @@ def cloudflare_clef(*, account_id: str) -> CloudflareClefAdapter:
     if endpoint is None:
         raise UrimError("invalid_definition", "Cloudflare requires a 32-character lowercase hexadecimal account ID")
     return CloudflareClefAdapter(endpoint, http_adapter(replace(DESCRIPTORS["cloudflare"], url=endpoint)))
-
-
-MicrosoftTokenSource = Callable[[str, asyncio.Event], Awaitable[str]]
-_MICROSOFT_TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
-
-
-@dataclass(frozen=True)
-class MicrosoftDecisionsAdapter:
-    endpoint: str
-    _deployment: str
-    _transport: HttpAdapter
-    _get_token: MicrosoftTokenSource | None = field(repr=False)
-    provider: Literal["microsoft"] = field(default="microsoft", init=False)
-
-    @property
-    def credential_env(self) -> str | None:
-        return self._transport.credential_env if self._get_token is None else None
-
-    @property
-    def revision(self) -> str:
-        scope = {"deployment": self._deployment, "refresh": self._get_token is not None}
-        return self._transport.revision + "/foundry-1/" + sha256(canonicalize(scope))
-
-    async def send_compiled(self, compiled: CompiledRequest, io: SendIO) -> WireReply:
-        request, wire = compiled.request, compiled.wire
-        if (
-            wire.url != self.endpoint
-            or wire.path != MICROSOFT_DECISIONS_PATH
-            or wire.camp != "systemone"
-            or request.family != "systemone"
-            or request.model != self._deployment
-            or not is_microsoft_decisions_scope(self.provider, wire.url, compiled.api_version)
-            or wire.headers
-            or not _scoped_system_one_body(wire.body, self._deployment)
-        ):
-            raise UrimError(
-                "invalid_definition",
-                "routing target differs from the scoped Microsoft Foundry deployment",
-                tier=wire.tier_id,
-            )
-        if io.cancel.is_set():
-            raise UrimError("cancelled", "aborted before send", tier=wire.tier_id)
-        if self._get_token is None or io.credential_override:
-            return await self._transport.send_compiled(compiled, io)
-
-        try:
-            token = await self._get_token(_MICROSOFT_TOKEN_SCOPE, io.cancel)
-        except Exception:
-            raise UrimError("auth", "Microsoft Entra token acquisition failed", tier=wire.tier_id) from None
-        return await self._transport.send_compiled(compiled, replace(io, credential=token))
-
-
-def microsoft_decisions(
-    *,
-    resource_endpoint: str,
-    deployment: str,
-    auth: Literal["api-key", "entra"] = "api-key",
-    get_token: MicrosoftTokenSource | None = None,
-) -> MicrosoftDecisionsAdapter:
-    """Send text and JSON decisions to an existing Microsoft-Decision-1.1 deployment."""
-    endpoint = microsoft_decisions_endpoint(resource_endpoint)
-    descriptor = DESCRIPTORS["microsoft"]
-    header_name = "api-key" if auth == "api-key" else "authorization"
-    credential = next((spec for spec in descriptor.auth if spec.header == header_name), None)
-    if (
-        endpoint is None
-        or not isinstance(deployment, str)
-        or re.fullmatch(r"[A-Za-z0-9_.-]+", deployment) is None
-        or auth not in ("api-key", "entra")
-        or credential is None
-        or (get_token is not None and (auth != "entra" or not callable(get_token)))
-    ):
-        raise UrimError(
-            "invalid_definition",
-            "Microsoft Decisions requires a direct Foundry resource, deployment and valid auth mode",
-        )
-    transport = http_adapter(
-        replace(
-            descriptor,
-            url=endpoint,
-            auth=(credential,),
-            request_id_header="apim-request-id",
-        )
-    )
-    return MicrosoftDecisionsAdapter(endpoint, deployment, transport, get_token)
 
 
 class SageMakerInvokeInput(TypedDict):

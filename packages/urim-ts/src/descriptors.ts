@@ -33,7 +33,7 @@ export type Descriptor = {
   /** URL template. `{endpoint}`, `{account_id}`, `{model}` are filled by the adapter from options/tier. */
   readonly url: string;
   readonly auth: readonly AuthSpec[];
-  /** "registry": tier.model maps through `models`. "deployment": wire model is the caller's deployment name (Microsoft). */
+  /** "registry": tier.model maps through `models`. "deployment": wire model is the caller's deployment name. */
   readonly modelNaming: "registry" | "deployment";
   readonly models: Readonly<Record<string, ModelSpec>>;
   /** Response header carrying the served model, when the vendor documents one (Fastino). */
@@ -75,7 +75,6 @@ export const Provider = Object.freeze({
   Cloudflare: "cloudflare",
   Fastino: "fastino",
   Perplexity: "perplexity",
-  Microsoft: "microsoft",
 } as const);
 
 export const ORDERED_HTTP_PROVIDERS = Object.freeze([
@@ -138,25 +137,26 @@ export const isCloudflareClefScope = (
   cloudflareClefEndpoint(url.slice(cloudflareAccountPrefix.length, cloudflareAccountPrefix.length + 32)) ===
     url;
 
-export const MICROSOFT_DECISIONS_PATH = "/providers/microsoft/v1/systemone";
-export const MICROSOFT_DECISIONS_MODEL = "microsoft-decision-1.1";
-const foundryResource = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com\/?$/;
-export const microsoftDecisionsEndpoint = (resource: string): string | null =>
-  typeof resource === "string" && foundryResource.exec(resource)?.[0] === resource
-    ? resource.replace(/\/$/, "") + MICROSOFT_DECISIONS_PATH
-    : null;
-export const isMicrosoftDecisionsScope = (provider: string, url: string, version: string | null): boolean =>
-  provider === Provider.Microsoft &&
-  version === "v1" &&
-  url.endsWith(MICROSOFT_DECISIONS_PATH) &&
-  microsoftDecisionsEndpoint(url.slice(0, -MICROSOFT_DECISIONS_PATH.length)) === url;
-
 // Exact D1 selectors reviewed for the System One images array. A family prefix is insufficient.
 const liquidImageModels = Object.freeze(["d1.2", "d1.3", "d1.3-ultra"]);
 
+const jevPins = ["jev-1.14.0", "jev-1.13.0", "jev-1.16.0"];
+
+// Direct requests echo the exact selector, including the optional prefix.
+// https://docs.perplexity.ai/docs/decisions/guardian#models (2026-12-18)
+const guardianModels = [
+  "guardian-1-decider",
+  "guardian-decider-latest",
+  "perplexity/guardian-1-decider",
+  "perplexity/guardian-decider-latest",
+];
+
+export const isGuardianModel = (provider: string, model: string): boolean =>
+  provider === Provider.Perplexity && guardianModels.includes(model);
+
 // Direct Decision API selectors. Keep discovery separate from descriptor hashes and capability grants.
 const catalog = new Map<string, readonly string[]>([
-  [Provider.TypeSafe, Object.freeze(["jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"])],
+  [Provider.TypeSafe, Object.freeze(["jev-latest", "jev-preview", ...jevPins])],
   [Provider.OpenAI, Object.freeze(["gpt-6-luna"])],
   [Provider.LiquidAI, liquidImageModels],
   [Provider.Perplexity, Object.freeze([
@@ -169,6 +169,7 @@ const catalog = new Map<string, readonly string[]>([
     "pplx-decider-v1.2",
     "pplx-decider-v1-27b",
     "pplx-decider-v1.1-27b",
+    ...guardianModels,
   ])],
 ]);
 
@@ -180,6 +181,8 @@ export function decisionModels(provider: string): readonly string[] {
 /** Only explicit lifecycle decisions block a caller pin. Never substitute a model. */
 export function inactiveModelReason(provider: string, model: string): string | undefined {
   const name = model.trim().toLowerCase();
+  if (provider.trim().toLowerCase() === "microsoft" || /^(?:microsoft\/|microsoft-decision(?:-|$))/.test(name))
+    return "This provider or model is outside the supported scope.";
   if (provider === Provider.LiquidAI) {
     if (name === "d1" || name === "d1.1") return `Liquid ${name} is deprecated. Review d1.2.`;
     if (name === "d1-ultra") return "Liquid d1-ultra is deprecated. Review d1.3-ultra.";
@@ -218,7 +221,7 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
     url: "https://api.typesafe.ai/v1/systemone",
     auth: [bearer("TYPESAFE_API_KEY")],
     modelNaming: "registry",
-    // S2: jev-latest and jev-preview both resolve to jev-1.14.0 (as of 2026-10-28).
+    // Historical descriptor hashed by existing locks. See explicitModelSpec for current bindings.
     models: {
       "jev@1.14.0": { wire: "jev-1.14.0", answeredAs: ["jev-1.14.0"] },
       "jev@1.13.0": { wire: "jev-1.13.0", answeredAs: ["jev-1.13.0"] },
@@ -264,27 +267,6 @@ export const DESCRIPTORS: Readonly<Record<string, Descriptor>> = {
       "https://developers.openai.com/api/reference/typescript/resources/decisions/methods/create/index.md",
       "https://developers.openai.com/api/docs/guides/error-codes.md",
       "https://developers.openai.com/api/reference/overview.md",
-    ],
-  },
-  microsoft: {
-    provider: "microsoft",
-    camp: "systemone",
-    url: "{endpoint}/providers/microsoft/v1/systemone",
-    auth: [
-      {
-        header: "api-key",
-        scheme: null,
-        env: "AZURE_API_KEY",
-      },
-      bearer("AZURE_ENTRA_TOKEN"),
-    ], // M1; Entra env name is OUR choice
-    modelNaming: "deployment",
-    models: {},
-    servedModelHeader: null,
-    requestIdHeader: null, // TODO(vendor-fact)
-    errors: GENERIC_ERRORS, // M1 lists 400/401/403/404/422/429; generic map covers them. Quota vs rate: TODO(vendor-fact)
-    sources: [
-      "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision",
     ],
   },
   cloudflare: {
@@ -405,9 +387,23 @@ const genericFor = (tier: Tier): Descriptor => ({
 
 export const descriptorFor = (tier: Tier): Descriptor => DESCRIPTORS[tier.provider] ?? genericFor(tier);
 
+// Keep reviewed aliases separate from the transport hash. Preserve the previous
+// preview response for stored replays. https://docs.typesafe.ai/models (2026-12-18)
+export function explicitModelSpec(d: Descriptor, tier: Tier): ModelSpec | undefined {
+  if (d === DESCRIPTORS[Provider.TypeSafe]) {
+    if (tier.model === "jev-preview") return { wire: tier.model, answeredAs: ["jev-1.16.0", "jev-1.14.0"] };
+    const wire = tier.model === "jev" ? `jev-${tier.version}` : tier.model;
+    if (jevPins.includes(wire)) return { wire, answeredAs: [wire] };
+  }
+  if (d === DESCRIPTORS[Provider.Perplexity] && isGuardianModel(tier.provider, tier.model))
+    return { wire: tier.model, answeredAs: [tier.model] };
+  const versioned = `${tier.model}@${tier.version}`;
+  if (Object.hasOwn(d.models, versioned)) return d.models[versioned];
+  return Object.hasOwn(d.models, tier.model) ? d.models[tier.model] : undefined;
+}
+
 export const modelSpecFor = (d: Descriptor, tier: Tier): ModelSpec =>
-  d.models[`${tier.model}@${tier.version}`] ??
-  d.models[tier.model] ?? { wire: tier.model, answeredAs: [tier.model] };
+  explicitModelSpec(d, tier) ?? { wire: tier.model, answeredAs: [tier.model] };
 
 /** Lowercase-insensitive header read. */
 export const header = (headers: Readonly<Record<string, string>>, name: string): string | undefined => {
@@ -417,7 +413,8 @@ export const header = (headers: Readonly<Record<string, string>>, name: string):
 
 export const jevImageHeader = "typesafe-danger-zone-images";
 export function nativeImageBinding(provider: string, model: string) {
-  if (provider === "typesafe" && model === "jev-preview") return "asset";
+  if (provider === Provider.TypeSafe && ["jev-preview", "jev-1.14.0", "jev-1.16.0"].includes(model)) return "asset";
+  if (isGuardianModel(provider, model)) return "image_url";
   if (provider === Provider.LiquidAI && liquidImageModels.includes(model)) return "images";
   if (provider === "openai" && model === "gpt-6-luna") return "content";
   return null;

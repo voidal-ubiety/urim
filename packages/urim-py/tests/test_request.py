@@ -504,13 +504,26 @@ def test_liquid_images_require_an_exact_provider_and_model_pair():
         assert native_image_binding("liquid", model) is None, model
 
 
-def test_jev_images_require_the_reviewed_feature_header_on_both_scopes():
+@pytest.mark.parametrize(
+    "model,version,wire",
+    [
+        ("jev-preview", "1", "jev-preview"),
+        ("jev-1.14.0", "1", "jev-1.14.0"),
+        ("jev-1.16.0", "1", "jev-1.16.0"),
+        ("jev", "1.16.0", "jev-1.16.0"),
+    ],
+)
+def test_jev_images_require_the_reviewed_feature_header_on_both_scopes(model, version, wire):
     registry = Path(__file__).resolve().parents[2] / "conformance/built-in-providers.json"
     provider = json.loads(registry.read_text())["systemone"]["provider"]
     request = from_json(DecisionRequest, next(v for v in CASES if v["id"] == "decisions_binary_request")["request"])
-    base, d, p = setup(replace(request, model="jev-preview", family="systemone"))
+    base, d, p = setup(replace(request, model=wire, family="systemone"))
     t = tier(
-        provider=provider, model=base.model, version=base.version, camp=base.camp, question_types=base.question_types
+        provider=provider,
+        model=model,
+        version=version,
+        camp=base.camp,
+        question_types=base.question_types,
     )
     visual = replace(d, tiers=(t,), image_field="photo")
     enabled = {provider + "-danger-zone-images": "true"}
@@ -529,7 +542,8 @@ def test_jev_images_require_the_reviewed_feature_header_on_both_scopes():
     for headers, reviewed in (({}, {}), (enabled, {}), ({}, enabled), (disabled, disabled)):
         assert compile(headers, reviewed).error.type == "invalid_definition"
     result = compile(enabled, enabled)
-    assert result.ok and dict(result.compiled.wire.headers) == enabled
+    assert result.ok and result.compiled.request.model == wire
+    assert dict(result.compiled.wire.headers) == enabled
 
 
 def test_public_compilation_revalidates_changed_definition_before_parsing():
@@ -583,3 +597,34 @@ def test_fastino_hosted_glide_checks_the_actual_route_and_question_before_dispat
         compile_for(endpoint, headers={"x-feature": "unreviewed"}),
     ):
         assert not result.ok and result.error.type == "invalid_definition"
+
+
+def test_guardian_images_are_inline_data_urls_at_the_direct_endpoint_only():
+    fixture = json.loads((Path(__file__).resolve().parents[2] / "conformance/model-lifecycle.json").read_text())
+    photos = fixture["photos"]
+    provider = "perplexity"
+    endpoint = "https://api.perplexity.ai/v1/decisions"
+    case = next(v for v in CASES if v["id"] == "systemone_choice_request")
+    _, definition, profile = setup(from_json(DecisionRequest, case["request"]))
+
+    def compile_for(model, photo, url=endpoint):
+        target = tier(provider=provider, model=model, version="1", camp="systemone", question_types=("choice",))
+        return compile_request(
+            replace(definition, tiers=(target,), image_field="photo"),
+            target.id,
+            {"text": "Review", "photo": photo},
+            endpoint=url,
+            capability=replace(profile, provider=provider, model=model, endpoint=url),
+        )
+
+    for model in (name for name in fixture["catalog"][provider] if "guardian" in name):
+        for photo in photos.values():
+            result = compile_for(model, photo)
+            assert result.ok
+            body = result.compiled.wire.body
+            assert body["model"] == model
+            assert body["state"] == {"text": "Review", "photo": {"type": "image_url", "image_url": {"url": photo}}}
+        assert compile_for(model, photos["png"].replace("png", "jpeg")).error.type == "invalid_input"
+        assert compile_for(model, photos["png"], "https://example.invalid").error.type == "invalid_definition"
+        assert native_image_binding("other", model) is None
+    assert compile_for("guardian-unreviewed", photos["png"]).error.type == "invalid_definition"

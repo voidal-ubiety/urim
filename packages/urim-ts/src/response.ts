@@ -20,9 +20,8 @@ import {
   CLOUDFLARE_CLEF_FLASH_MODEL,
   Provider,
   descriptorFor,
+  isGuardianModel,
   GEMINI_DECISIONS_MODEL,
-  header,
-  MICROSOFT_DECISIONS_MODEL,
 } from "./descriptors.ts";
 import { requestIdOf } from "./camps/index.ts";
 import { classifyVendorReply } from "./classify.ts";
@@ -36,7 +35,6 @@ export type DecisionDecodeOptions = {
   readonly policyRejectedIds?: readonly string[];
   readonly geminiDecisions?: boolean;
   readonly cloudflareClefRest?: boolean;
-  readonly microsoftDecisions?: boolean;
 };
 
 const geminiHttpBlock = new Set([
@@ -75,10 +73,10 @@ function cloudflareApplicationError(body: Record<string, unknown>): DecisionErro
   return "invalid_request";
 }
 
-function nativeMetadata(body: Record<string, unknown>, gemini: boolean, microsoft: boolean) {
+function nativeMetadata(body: Record<string, unknown>, gemini: boolean) {
   const model = body["model"],
     usage = body["usage"];
-  if (gemini || microsoft) {
+  if (gemini) {
     if ((model != null && typeof model !== "string") || (usage != null && !isRecord(usage))) return null;
     const input = isRecord(usage) ? (usage[gemini ? "total_input_tokens" : "input_tokens"] ?? null) : null;
     const output = isRecord(usage) ? (usage[gemini ? "total_output_tokens" : "output_tokens"] ?? null) : null;
@@ -113,9 +111,7 @@ export function decodeDecisionReply(
   reply: WireReply,
   opts: DecisionDecodeOptions = {},
 ): DecodedReply {
-  const scopedMicrosoft =
-    opts.microsoftDecisions === true && tier.provider === "microsoft" && tier.camp === "systemone";
-  const rid = (scopedMicrosoft ? header(reply.headers, "apim-request-id") : requestIdOf(tier, reply)) ?? null;
+  const rid = requestIdOf(tier, reply) ?? null;
   const base = { tierId: tier.id, requestId: rid };
   const fail = (type: DecisionError["type"], message: string, extra: Partial<DecisionError> = {}): DecodedReply =>
     deepFreeze({
@@ -205,19 +201,13 @@ export function decodeDecisionReply(
     request.family,
     opts.unavailableSentinel === true,
     order,
-    scopedMicrosoft,
   );
   if (!native.ok) return fail("nonconformant_response", native.message);
-  const metadata = nativeMetadata(payload, scopedGemini, scopedMicrosoft);
+  const metadata = nativeMetadata(payload, scopedGemini);
   if (metadata === null)
     return fail("nonconformant_response", "missing or invalid native model/usage metadata");
-  if (
-    scopedMicrosoft &&
-    metadata.model !== null &&
-    metadata.model.toLowerCase() !== MICROSOFT_DECISIONS_MODEL
-  ) {
-    return fail("nonconformant_response", "Foundry returned a model other than Microsoft-Decision-1.1");
-  }
+  if (isGuardianModel(tier.provider, request.model) && metadata.model !== request.model)
+    return fail("nonconformant_response", "Guardian did not echo the requested model");
   if (tier.provider === Provider.Fastino) {
     if (metadata.model !== "glide")
       return fail("nonconformant_response", "Fastino did not report the GLiDE engine");

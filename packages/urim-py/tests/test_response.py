@@ -249,3 +249,20 @@ def test_partial_acceptance_cannot_be_relabeled_as_strict():
     assert not read_decision_envelope(frame)[0]
     with pytest.raises(ValueError, match="strict"):
         replace(result.envelope.acceptance, mode="strict")
+
+
+def test_guardian_requires_the_requested_selector_for_all_three_question_kinds():
+    for case in (c for c in CASES if c["id"] in ("binary_upper", "string_choice", "ordinal_expectation")):
+        for model in (
+            "guardian-1-decider",
+            "guardian-decider-latest",
+            "perplexity/guardian-1-decider",
+            "perplexity/guardian-decider-latest",
+        ):
+            target = replace(JEV, provider="perplexity", model=model)
+            request = from_json(DecisionRequest, {**case["request"], "model": model})
+            body = case["nativeReply"]["body"]
+            assert decode_decision_reply(request, target, reply({**body, "model": model})).ok
+            other = "guardian-decider-latest" if model == "guardian-1-decider" else "guardian-1-decider"
+            mismatch = decode_decision_reply(request, target, reply({**body, "model": other}))
+            assert not mismatch.ok and mismatch.error.type == "nonconformant_response"

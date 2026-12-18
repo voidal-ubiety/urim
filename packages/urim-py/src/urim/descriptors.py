@@ -28,7 +28,6 @@ class Provider(StrEnum):
     CLOUDFLARE = "cloudflare"
     FASTINO = "fastino"
     PERPLEXITY = "perplexity"
-    MICROSOFT = "microsoft"
 
 
 ORDERED_HTTP_PROVIDERS = (
@@ -41,8 +40,24 @@ ORDERED_HTTP_PROVIDERS = (
 # Exact D1 selectors reviewed for the System One images array.
 _LIQUID_IMAGE_MODELS = ("d1.2", "d1.3", "d1.3-ultra")
 
+_JEV_PINS = ("jev-1.14.0", "jev-1.13.0", "jev-1.16.0")
+
+# Direct requests echo the exact selector, including the optional prefix.
+# https://docs.perplexity.ai/docs/decisions/guardian#models (2026-12-18)
+_GUARDIAN_MODELS = (
+    "guardian-1-decider",
+    "guardian-decider-latest",
+    "perplexity/guardian-1-decider",
+    "perplexity/guardian-decider-latest",
+)
+
+
+def is_guardian_model(provider: str, model: str) -> bool:
+    return provider == Provider.PERPLEXITY and model in _GUARDIAN_MODELS
+
+
 _CATALOG: dict[str, tuple[str, ...]] = {
-    Provider.TYPESAFE: ("jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"),
+    Provider.TYPESAFE: ("jev-latest", "jev-preview", *_JEV_PINS),
     Provider.OPENAI: ("gpt-6-luna",),
     Provider.LIQUID_AI: _LIQUID_IMAGE_MODELS,
     Provider.PERPLEXITY: (
@@ -55,6 +70,7 @@ _CATALOG: dict[str, tuple[str, ...]] = {
         "pplx-decider-v1.2",
         "pplx-decider-v1-27b",
         "pplx-decider-v1.1-27b",
+        *_GUARDIAN_MODELS,
     ),
 }
 
@@ -67,6 +83,8 @@ def decision_models(provider: str) -> tuple[str, ...]:
 def inactive_model_reason(provider: str, model: str) -> str | None:
     """Only explicit lifecycle decisions block a caller pin. Never substitute a model."""
     name = model.strip().lower()
+    if provider.strip().lower() == "microsoft" or re.match(r"^(?:microsoft/|microsoft-decision(?:-|$))", name):
+        return "This provider or model is outside the supported scope."
     if provider == Provider.LIQUID_AI:
         if name in ("d1", "d1.1"):
             return f"Liquid {name} is deprecated. Review d1.2."
@@ -134,26 +152,6 @@ def is_cloudflare_clef_scope(provider: str, model: str, url: str, version: str |
         and model == CLOUDFLARE_CLEF_FLASH_MODEL
         and version == "v4"
         and cloudflare_clef_endpoint(url[start : start + 32]) == url
-    )
-
-
-MICROSOFT_DECISIONS_PATH = "/providers/microsoft/v1/systemone"
-MICROSOFT_DECISIONS_MODEL = "microsoft-decision-1.1"
-_FOUNDRY_RESOURCE = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com/?")
-
-
-def microsoft_decisions_endpoint(resource: str) -> str | None:
-    if not isinstance(resource, str) or _FOUNDRY_RESOURCE.fullmatch(resource) is None:
-        return None
-    return resource.removesuffix("/") + MICROSOFT_DECISIONS_PATH
-
-
-def is_microsoft_decisions_scope(provider: str, url: str, version: str | None) -> bool:
-    return (
-        provider == Provider.MICROSOFT
-        and version == "v1"
-        and url.endswith(MICROSOFT_DECISIONS_PATH)
-        and microsoft_decisions_endpoint(url.removesuffix(MICROSOFT_DECISIONS_PATH)) == url
     )
 
 
@@ -273,17 +271,6 @@ DESCRIPTORS: Mapping[str, Descriptor] = {
             "https://developers.openai.com/api/reference/overview.md",
         ),
     ),
-    "microsoft": Descriptor(
-        "microsoft",
-        "systemone",
-        "{endpoint}/providers/microsoft/v1/systemone",
-        (AuthSpec("api-key", None, "AZURE_API_KEY"), _bearer("AZURE_ENTRA_TOKEN")),  # Entra env name is OUR choice
-        GENERIC_ERRORS,
-        model_naming="deployment",  # TODO(vendor-fact): request id, quota vs rate
-        sources=(
-            "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision",
-        ),
-    ),
     "cloudflare": Descriptor(
         "cloudflare",
         "systemone",
@@ -367,12 +354,20 @@ def descriptor_for(tier: Tier) -> Descriptor:
 
 
 def model_spec_for(d: Descriptor, tier: Tier) -> ModelSpec:
-    return (
-        d.models.get(f"{tier.model}@{tier.version}") or d.models.get(tier.model) or ModelSpec(tier.model, (tier.model,))
-    )
+    return explicit_model_spec(d, tier) or ModelSpec(tier.model, (tier.model,))
 
 
 def explicit_model_spec(d: Descriptor, tier: Tier) -> ModelSpec | None:
+    # Preserve the hashed transport descriptor and historical preview replies.
+    # https://docs.typesafe.ai/models (2026-12-18)
+    if d is DESCRIPTORS[Provider.TYPESAFE]:
+        if tier.model == "jev-preview":
+            return _m(tier.model, "jev-1.16.0", "jev-1.14.0")
+        wire = f"jev-{tier.version}" if tier.model == "jev" else tier.model
+        if wire in _JEV_PINS:
+            return _m(wire, wire)
+    if d is DESCRIPTORS[Provider.PERPLEXITY] and is_guardian_model(tier.provider, tier.model):
+        return _m(tier.model, tier.model)
     return d.models.get(f"{tier.model}@{tier.version}") or d.models.get(tier.model)
 
 
@@ -401,9 +396,13 @@ JEV_IMAGE_HEADER = "typesafe-danger-zone-images"
 
 
 def native_image_binding(provider: str, model: str) -> str | None:
+    if is_guardian_model(provider, model):
+        return "image_url"
     if provider == Provider.LIQUID_AI and model in _LIQUID_IMAGE_MODELS:
         return "images"
     return {
-        ("typesafe", "jev-preview"): "asset",
+        (Provider.TYPESAFE, "jev-preview"): "asset",
+        (Provider.TYPESAFE, "jev-1.14.0"): "asset",
+        (Provider.TYPESAFE, "jev-1.16.0"): "asset",
         ("openai", "gpt-6-luna"): "content",
     }.get((provider, model))

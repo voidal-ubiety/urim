@@ -7,12 +7,11 @@ import {
   nativeImageBinding,
   jevImageHeader,
   DESCRIPTORS,
+  modelSpecFor,
   isFastinoGlideScope,
   Provider,
-  MICROSOFT_DECISIONS_PATH,
   isCloudflareClefScope,
   isGeminiDecisionsScope,
-  isMicrosoftDecisionsScope,
 } from "./descriptors.ts";
 import { canonicalize, sha256 } from "./canonical.ts";
 import { deepFreeze } from "./freeze.ts";
@@ -159,26 +158,6 @@ function geminiChoiceId(id: string): boolean {
   );
 }
 
-// Foundry examples use both image:name and bracketed keys such as [photo].
-function hasFoundryImageReference(value: unknown): boolean {
-  if (typeof value === "string")
-    return /(?:^|[^A-Za-z0-9_])image:\S|\[[A-Za-z0-9_.-]+\]/.test(value);
-  if (Array.isArray(value)) return value.some(hasFoundryImageReference);
-  return isRecord(value) && Object.values(value).some(hasFoundryImageReference);
-}
-
-function hasFoundryQuestionImageReference(question: Question): boolean {
-  if (hasFoundryImageReference(question.instructions)) return true;
-  if (question.kind === "binary") {
-    return (
-      hasFoundryImageReference(question.criteria?.yes) ||
-      hasFoundryImageReference(question.criteria?.no)
-    );
-  }
-  const options = question.kind === "choice" ? question.options : question.levels;
-  return options.some((option) => hasFoundryImageReference(option.description));
-}
-
 const fail = (type: DecisionError["type"], message: string, path = "capability"): CompileResult =>
   deepFreeze({
     ok: false,
@@ -224,16 +203,7 @@ export function compileCapturedRequest<I>(
   const acceptance = opts.acceptance === undefined ? "strict" : opts.acceptance;
   const captureRaw = opts.captureRaw === undefined ? false : opts.captureRaw;
   const d = Object.hasOwn(DESCRIPTORS, tier.provider) ? DESCRIPTORS[tier.provider] : undefined;
-  const models = d?.models;
-  const row =
-    models === undefined
-      ? undefined
-      : Object.hasOwn(models, `${tier.model}@${tier.version}`)
-        ? models[`${tier.model}@${tier.version}`]
-        : Object.hasOwn(models, tier.model)
-          ? models[tier.model]
-          : undefined;
-  const model = row?.wire ?? tier.model;
+  const model = d === undefined ? tier.model : modelSpecFor(d, tier).wire;
   const endpoint = opts.endpoint ?? d?.url.replace("{model}", model);
   const actualHeaders = featureHeaders(opts.featureHeaders ?? {}),
     expectedHeaders = featureHeaders(profile.featureHeaders)!;
@@ -267,19 +237,11 @@ export function compileCapturedRequest<I>(
   }
   const gemini = isGeminiDecisionsScope(tier.provider, model, endpoint, profile.apiVersion);
   const cloudflare = isCloudflareClefScope(tier.provider, model, endpoint, profile.apiVersion);
-  const microsoft = isMicrosoftDecisionsScope(tier.provider, endpoint, profile.apiVersion);
   if (cloudflare && def.questions.length > 64)
     return fail("invalid_definition", "Cloudflare Clef Flash accepts at most 64 questions", qpath);
   for (const q of def.questions) {
     const kind = q.kind === "binary" ? "noul" : q.kind === "ordinal" ? "score" : "choice";
     const path = `questions.${q.id}`;
-    if (microsoft && hasFoundryQuestionImageReference(q)) {
-      return fail(
-        "invalid_definition",
-        "Microsoft Foundry text scope cannot reference image assets",
-        path,
-      );
-    }
     if (cloudflare && (q.id.length > 100 || /[^A-Za-z0-9_.-]/.test(q.id) || !q.instructions)) {
       return fail(
         "invalid_definition",
@@ -338,7 +300,7 @@ export function compileCapturedRequest<I>(
   let image = "";
   let data = "";
   if (field !== undefined) {
-    if (!binding)
+    if (!binding || (binding === "image_url" && endpoint !== d?.url))
       return fail("invalid_definition", "target has no supported image binding", "imageField");
     if (binding === "asset" && actualHeaders[jevImageHeader] !== "true")
       return fail(
@@ -368,13 +330,6 @@ export function compileCapturedRequest<I>(
       );
     delete remaining[field];
   }
-  if (microsoft && hasFoundryImageReference(request.state)) {
-    return fail(
-      "invalid_input",
-      "Microsoft Foundry text scope cannot reference image assets",
-      "state",
-    );
-  }
   if (request.family === "decisions") {
     const size = stateSize(remaining);
     if (size.depth > 32 || size.values > 10_000 || size.bytes > 262_144)
@@ -400,15 +355,13 @@ export function compileCapturedRequest<I>(
         "questions",
       );
   }
-  const path = microsoft
-    ? MICROSOFT_DECISIONS_PATH
-    : cloudflare
-      ? new URL(endpoint).pathname
-      : gemini
-        ? "/v1beta/decisions"
-        : request.family === "systemone"
-          ? "/v1/systemone"
-          : "/v1/decisions";
+  const path = cloudflare
+    ? new URL(endpoint).pathname
+    : gemini
+      ? "/v1beta/decisions"
+      : request.family === "systemone"
+        ? "/v1/systemone"
+        : "/v1/decisions";
   const body =
     request.family === "systemone"
       ? {
@@ -474,6 +427,11 @@ export function compileCapturedRequest<I>(
             data_base64: data,
           },
         },
+      };
+    } else if (binding === "image_url") {
+      wireBody = {
+        ...body,
+        state: { ...remaining, [field]: { type: "image_url", image_url: { url: image } } },
       };
     } else if (binding === "images") {
       wireBody = {

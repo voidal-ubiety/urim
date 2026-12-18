@@ -1,14 +1,22 @@
 {
   "catalog": {
-    "jev": ["jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0"],
+    "jev": ["jev-latest", "jev-preview", "jev-1.14.0", "jev-1.13.0", "jev-1.16.0"],
     "openai": ["gpt-6-luna"],
     "liquid": ["d1.2", "d1.3", "d1.3-ultra"],
     "perplexity": [
       "pplx-decider-v1.3", "pplx-decider-flash-v1.3", "pplx-decider-latest", "pplx-decider-flash-latest",
       "perplexity/pplx-decider-latest", "perplexity/pplx-decider-flash-latest",
-      "pplx-decider-v1.2", "pplx-decider-v1-27b", "pplx-decider-v1.1-27b"
+      "pplx-decider-v1.2", "pplx-decider-v1-27b", "pplx-decider-v1.1-27b",
+      "guardian-1-decider", "guardian-decider-latest",
+      "perplexity/guardian-1-decider", "perplexity/guardian-decider-latest"
     ]
   },
+  "jevAliases": {"jev-latest": "jev-1.14.0", "jev-preview": "jev-1.16.0"},
+  "jevRevision": "sha256:40a533e65ee5d8231231a825b1bfac8c657306aa1ae99d3e4ee6301c4bcf69f0",
+  "excluded": [
+    ["microsoft", "example-deployment", "outside the supported scope"],
+    ["openrouter", "microsoft/microsoft-decision-1", "outside the supported scope"]
+  ],
   "inactive": [
     ["liquid", "d1", "d1.2"],
     ["liquid", "d1.1", "d1.2"],

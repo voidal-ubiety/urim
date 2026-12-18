@@ -11,12 +11,13 @@ on:
       - "!v0.1.0a1"
       - "!v0.1.0-alpha.2"
       - "!v0.1.0-alpha.2-r1"
+      - "!v0.1.0-alpha.2-r2"
       - "!v0.1.0a2"
 permissions: {}
 jobs:
   npm-alpha2:
     name: Publish reviewed npm alpha 2
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/v0.1.0-alpha.2-r1' && github.repository == 'voidal-ubiety/urim'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/v0.1.0-alpha.2-r2' && github.repository == 'voidal-ubiety/urim'
     runs-on: ubuntu-24.04
     environment: release
     concurrency: npm-alpha2
@@ -25,7 +26,7 @@ jobs:
       id-token: write
     env:
       ARCHIVE: voidal-ubiety-urim-0.1.0-alpha.2.tgz
-      SHA256: 6caa0ca204cc34236e77cb5bf50a5327427310b6c0e63ec811fbc23f6b56ffa1
+      SHA256: 573fe03f6b229fe483bdf8e39330ef1f5c8ee4eed3325d91978e0cdaf0d5701d
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

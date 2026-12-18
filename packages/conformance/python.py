@@ -25,6 +25,9 @@ from urim.testing import SendIO  # noqa: E402
 from urim.types import WireRequest  # noqa: E402
 from urim.decision_types import AnsweredQuestion, ChoiceAnswer, DecisionRequest  # noqa: E402
 
+assert not hasattr(u.Provider, "MICROSOFT")
+assert not hasattr(adapters, "microsoft_decisions")
+
 assert Path(u.__file__).resolve().is_relative_to(ENTRY), "Conformance imported an unexpected package"
 CASES = json.loads((ROOT / "contracts/poc-1/cases.json").read_text())["cases"]
 WIRE = json.loads((ROOT / "conformance/wire-cases.json").read_text())
@@ -34,7 +37,6 @@ PERPLEXITY = json.loads((ROOT / "conformance/perplexity-decider.json").read_text
 SAGEMAKER = json.loads((ROOT / "conformance/sagemaker-decider.json").read_text())
 GEMINI = json.loads((ROOT / "conformance/gemini-decisions.json").read_text())
 CLEF = json.loads((ROOT / "conformance/cloudflare-clef.json").read_text())
-FOUNDRY = json.loads((ROOT / "conformance/microsoft-foundry.json").read_text())
 CLIENT_ERRORS = json.loads((ROOT / "conformance/client-errors.json").read_text())["cases"]
 observations = []
 sdk_identities = []
@@ -980,22 +982,25 @@ async def built_in_controls():
 
 async def lifecycle_controls(question):
     fixture = json.loads((ROOT / "conformance/model-lifecycle.json").read_text())
-    for provider, model, hint in fixture["inactive"]:
-        active = fixture["catalog"][provider][0]
+    for provider, model, hint in fixture["inactive"] + fixture["excluded"]:
+        primary = provider if provider in fixture["catalog"] else "liquid"
+        active = fixture["catalog"][primary][0]
         for route in ("explicit", "default", "fallback"):
             models = [active, model] if route == "fallback" else [model]
             targets = []
-            for selector in models:
+            tiers = [{"provider": primary if model == active else provider, "model": model} for model in models]
+            for tier in tiers:
+                descriptor = DESCRIPTORS.get(tier["provider"])
                 scope = {
-                    "provider": provider,
-                    "selector": selector,
-                    "endpoint": DESCRIPTORS[provider].url,
-                    "source": DESCRIPTORS[provider].sources[0],
+                    "provider": tier["provider"],
+                    "selector": tier["model"],
+                    "endpoint": descriptor.url if descriptor else "https://example.invalid/v1/systemone",
+                    "source": descriptor.sources[0] if descriptor else "https://example.invalid/docs",
                 }
                 targets.append(control_target("systemone", scope, 3, 4))
             definition = u.define_decision(
                 contract="support.triage",
-                tiers=[{"provider": provider, "model": name} for name in models],
+                tiers=tiers,
                 input=u.json_schema_adapter({"type": "object"}, lambda value: []),
                 questions=[question],
             )
@@ -2072,193 +2077,6 @@ async def cloudflare_controls():
         )
 
 
-async def microsoft_controls():
-    f, jev = FOUNDRY, PROVIDER_CONTROLS["systemone"]
-    input_schema = u.json_schema_adapter({"type": "object"}, lambda value: [])
-    backup = control_target("systemone", jev, 3, 3, max_questions=3)
-    forbidden = "synthetic-sensitive-token-error"
-    credentials = ("env-key", "other-key", "env-token", "explicit-token", "token-1", "token-2")
-
-    for invalid in (
-        "https://example.invalid",
-        f["resourceEndpoint"] + "/api/projects/demo",
-        f["resourceEndpoint"] + ":444",
-    ):
-        try:
-            adapters.microsoft_decisions(resource_endpoint=invalid, deployment=f["deployment"])
-        except u.UrimError as error:
-            assert error.type == "invalid_definition"
-        else:
-            raise AssertionError("invalid Foundry resource")
-
-    for case in f["cases"]:
-        sends = []
-        token_calls = 0
-
-        async def get_token(scope, cancel):
-            nonlocal token_calls
-            token_calls += 1
-            assert scope == "https://cognitiveservices.azure.com/.default"
-            assert not cancel.is_set()
-            if case.get("throw"):
-                raise RuntimeError(forbidden)
-            return "" if case.get("emptyToken") else f"token-{token_calls}"
-
-        resource = case.get("resource", f["resourceEndpoint"])
-        adapter = adapters.microsoft_decisions(
-            resource_endpoint=resource + "/",
-            deployment=f["deployment"],
-            auth=case.get("auth", "api-key"),
-            get_token=get_token if case.get("refresh") else None,
-        )
-        assert adapter.endpoint == resource + "/providers/microsoft/v1/systemone"
-        model, endpoint = case.get("model", f["deployment"]), case.get("targetEndpoint", adapter.endpoint)
-        target = control_target(
-            "systemone",
-            {
-                "provider": "microsoft",
-                "selector": model,
-                "endpoint": endpoint,
-                "source": f["source"],
-            },
-            3,
-            3,
-            max_questions=3,
-        )
-        version = case.get("version", f["apiVersion"])
-        target = replace(target, api_version=version, capability=replace(target.capability, api_version=version))
-        questions = deepcopy(f["questions"])
-        if case.get("imageQuestion"):
-            questions[1]["options"][0]["description"] = "Inspect image:photo.png"
-        if case.get("imageInstructions"):
-            questions[0]["instructions"] = "Inspect image:photo.png"
-        if "imageBinaryCriterion" in case:
-            questions[0]["criteria"][case["imageBinaryCriterion"]] = "Inspect image:photo.png"
-        if case.get("imageOrdinal"):
-            questions[2]["levels"][1]["description"] = "Visible damage in [photo]"
-        definition = u.define_decision(
-            contract="support.triage",
-            input=input_schema,
-            questions=[question_from_json(q) for q in questions],
-            tiers=[{"provider": "microsoft", "model": model}, {"provider": jev["provider"], "model": jev["selector"]}],
-        )
-        state = f["state"]
-        if case.get("badInput"):
-            state = ""
-        if case.get("imageState"):
-            state = {"report": "Inspect image:photo.png"}
-        if case.get("bracketImageState"):
-            state = {"report": [{"attachment": "[photo]"}]}
-        reply = deepcopy(f["reply"])
-        if "omit" in case:
-            del reply[case["omit"]]
-        if case.get("badUsage"):
-            reply["usage"]["input_tokens"] = "bad"
-        if "returned" in case:
-            reply["model"] = case["returned"]
-        if "legend" in case:
-            reply["answers"]["severity"]["legend"] = case["legend"]
-        if case.get("fakeRefusal"):
-            reply["answers"]["repeat"] = {"type": "refusal", "reason": forbidden}
-
-        def handle(request):
-            if str(request.url) == jev["endpoint"]:
-                sends.append("backup")
-                body = deepcopy(f["reply"])
-                body["model"] = jev["reportedModel"]
-                body["answers"]["severity"]["legend"] = {
-                    "0": "Minor",
-                    "1": "Major",
-                    "2": "Critical",
-                }
-                return httpx.Response(200, json=body)
-            sends.append("microsoft")
-            if case.get("sends") == 0:
-                return httpx.Response(200, json=reply)
-            assert str(request.url) == adapter.endpoint, case["id"]
-            assert request.method == "POST"
-            name, auth = case.get("headers", ("api-key", "env-key"))
-            assert request.headers[name] == (f"{auth}{token_calls}" if "repeat" in case else auth)
-            assert ("api-key" if name == "authorization" else "authorization") not in request.headers
-            assert json.loads(request.content) == f["wire"]
-            assert b'"criteria":{"10":"Checkout","2":"Billing","1":"Accounts"}' in request.content
-            headers = {"apim-request-id": "mock-foundry-request"}
-            if case.get("status") == 302:
-                headers["location"] = "https://example.invalid"
-            return httpx.Response(
-                case.get("status", 200),
-                headers=headers,
-                json={"error": {"message": forbidden}} if "status" in case else reply,
-            )
-
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle), follow_redirects=True) as http:
-            client = u.UrimClient(
-                adapters=[adapter, http_adapter(DESCRIPTORS[jev["provider"]])],
-                routing=u.RoutingPolicy(
-                    (target, backup), on=("provider_unavailable",), capture_raw=case["id"] == "score-legend"
-                ),
-                env={
-                    "AZURE_API_KEY": "env-key",
-                    "AZURE_ENTRA_TOKEN": "env-token",
-                    jev["credentialEnv"]: "mock-jev",
-                },
-                credentials={"microsoft": case["override"]} if "override" in case else None,
-                http=http,
-            )
-            for call in range(case.get("repeat", 1)):
-                result = await client.decide(definition, state)
-                error = result.error.type if result.error else None
-                projection = projected(result)
-                attempts = case.get("attempts")
-                if attempts:
-                    assert [a.outcome for a in result.attempts] == attempts, case["id"]
-                expected_error = case["error"] if "error" in case else None if attempts[-1] == "ok" else attempts[0]
-                expected_sends = (
-                    []
-                    if case.get("sends") == 0
-                    else ["microsoft", "backup"]
-                    if len(attempts) == 2
-                    else ["microsoft"] * (call + 1)
-                )
-                assert sends == expected_sends, (case["id"], sends)
-                assert error == expected_error, case["id"]
-                result_json = json.dumps(to_json(result))
-                assert all(value not in result_json for value in (forbidden, f["state"]["subject"], *credentials)), (
-                    case["id"]
-                )
-                if result.ok and len(attempts) == 1:
-                    assert projection["modelIdentity"] == {
-                        "requested": f["deployment"],
-                        "returned": reply.get("model"),
-                        "resolved": None,
-                    }
-                    assert projection["usage"] == {
-                        "inputTokens": reply.get("usage", {}).get("input_tokens"),
-                        "outputTokens": reply.get("usage", {}).get("output_tokens"),
-                    }
-                    repeat, queue, severity = (row["answer"] for row in projection["outcomes"])
-                    assert repeat["nativeValue"] == 0 and repeat["selectedOptionId"] == "no"
-                    assert queue["selectedOptionId"] == "10" and queue["confidence"]["nativeValue"] == 0.74
-                    assert [row["optionId"] for row in queue["distribution"]] == ["10", "2", "1"]
-                    assert severity["nativeValue"] == 1.65 and severity["selectedOptionId"] == "high"
-                    assert severity["confidence"]["nativeValue"] == 0.61
-                    assert "mock-foundry-request" in result_json
-                    envelope = to_json(result.envelope)
-                    if case["id"] == "score-legend":
-                        assert envelope["raw"] == reply
-                    else:
-                        assert "raw" not in envelope
-                observations.append(
-                    {
-                        "id": "microsoft/" + case["id"] + "/" + str(call),
-                        "sends": list(sends),
-                        "projection": projection,
-                        "error": error,
-                    }
-                )
-        expected_token_calls = case.get("repeat", 1) if case.get("refresh") and "override" not in case else 0
-        assert token_calls == expected_token_calls, case["id"]
-
 
 async def main():
     await corpus()
@@ -2275,7 +2093,6 @@ async def main():
     await sagemaker_controls()
     await gemini_controls()
     await cloudflare_controls()
-    await microsoft_controls()
     if os.environ.get("URIM_CONFORMANCE_IDENTITIES"):
         Path(os.environ["URIM_CONFORMANCE_IDENTITIES"]).write_text(json.dumps(sdk_identities))
     if os.environ.get("URIM_CONFORMANCE_OUTPUT"):

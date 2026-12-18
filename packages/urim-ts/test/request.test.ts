@@ -555,58 +555,66 @@ test("Liquid image support is scoped to exact provider and model pairs", () => {
   for (const model of unsupportedImages) assert.equal(nativeImageBinding("liquid", model), null, model);
 });
 
-test("Jev image compilation requires the reviewed feature header on both scopes", () => {
-  const { provider } = JSON.parse(
-    readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8"),
-  ).systemone;
-  const { profile, def } = setup({
-    ...seed.request,
-    family: "systemone",
-    model: "jev-preview",
-  });
-  const t = tier({
-    provider,
-    model: "jev-preview",
-    version: "1",
-    camp: "systemone",
-    questionTypes: ["noul"],
-  });
-  const visual = defineResolvedDecision({
-    ...def,
-    tiers: [t],
-    imageField: "photo",
-  });
-  const name = provider + "-danger-zone-images";
-  const enabled = { [name]: "true" };
-  const disabled = { [name]: "false" };
-  function compile(featureHeaders: Record<string, string>, reviewed: Record<string, string>) {
-    return compileRequest(
-      visual,
-      t.id,
-      { photo: "data:image/png;base64,iVBORw0KGgo=" },
-      {
-        endpoint: profile.endpoint,
-        featureHeaders,
-        capability: {
-          ...profile,
-          provider,
-          featureHeaders: reviewed,
+for (const [model, version, wire] of [
+  ["jev-preview", "1", "jev-preview"],
+  ["jev-1.14.0", "1", "jev-1.14.0"],
+  ["jev-1.16.0", "1", "jev-1.16.0"],
+  ["jev", "1.16.0", "jev-1.16.0"],
+] as const) {
+  test(`${model}@${version} image compilation requires the reviewed feature header on both scopes`, () => {
+    const { provider } = JSON.parse(
+      readFileSync(new URL("../../conformance/built-in-providers.json", import.meta.url), "utf8"),
+    ).systemone;
+    const { profile, def } = setup({
+      ...seed.request,
+      family: "systemone",
+      model: wire,
+    });
+    const t = tier({
+      provider,
+      model,
+      version,
+      camp: "systemone",
+      questionTypes: ["noul"],
+    });
+    const visual = defineResolvedDecision({
+      ...def,
+      tiers: [t],
+      imageField: "photo",
+    });
+    const name = provider + "-danger-zone-images";
+    const enabled = { [name]: "true" };
+    const disabled = { [name]: "false" };
+    function compile(featureHeaders: Record<string, string>, reviewed: Record<string, string>) {
+      return compileRequest(
+        visual,
+        t.id,
+        { photo: "data:image/png;base64,iVBORw0KGgo=" },
+        {
+          endpoint: profile.endpoint,
+          featureHeaders,
+          capability: {
+            ...profile,
+            provider,
+            featureHeaders: reviewed,
+          },
         },
-      },
-    );
-  }
-  for (const [target, reviewed] of [
-    [{}, {}],
-    [enabled, {}],
-    [{}, enabled],
-    [disabled, disabled],
-  ] as const) {
-    assert.equal(compile(target, reviewed).error?.type, "invalid_definition");
-  }
-  const compiled = compile(enabled, enabled);
-  assert.ok(compiled.ok);
-  assert.deepEqual(compiled.compiled.wire.headers, enabled);
-});
+      );
+    }
+    for (const [target, reviewed] of [
+      [{}, {}],
+      [enabled, {}],
+      [{}, enabled],
+      [disabled, disabled],
+    ] as const) {
+      assert.equal(compile(target, reviewed).error?.type, "invalid_definition");
+    }
+    const compiled = compile(enabled, enabled);
+    assert.ok(compiled.ok);
+    assert.equal(compiled.compiled.request.model, wire);
+    assert.deepEqual(compiled.compiled.wire.headers, enabled);
+  });
+}
 
 test("public compilation revalidates a changed definition before parsing input", () => {
   const { t, def, options } = setup(seed.request);
@@ -668,4 +676,50 @@ test("Fastino hosted GLiDE checks the actual route and question before dispatch"
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.error.type, "invalid_definition");
   }
+});
+
+test("Guardian sends inline data URLs in state only on the direct endpoint", () => {
+  const { photos, catalog } = JSON.parse(
+    readFileSync(new URL("../../conformance/model-lifecycle.json", import.meta.url), "utf8"),
+  );
+  const provider = "perplexity";
+  const endpoint = "https://api.perplexity.ai/v1/decisions";
+  const { def, profile } = setup(contractCase("systemone_choice_request").request);
+  function compile(model: string, photo: string, url = endpoint) {
+    const target = tier({
+      provider,
+      model,
+      version: "1",
+      camp: "systemone",
+      questionTypes: ["choice"],
+    });
+    const visual = defineResolvedDecision({
+      ...def,
+      tiers: [target],
+      imageField: "photo",
+    });
+    return compileRequest(visual, target.id, { text: "Review", photo }, {
+      endpoint: url,
+      capability: {
+        ...profile,
+        provider,
+        model,
+        endpoint: url,
+      },
+    });
+  }
+
+  for (const model of catalog.perplexity.filter((id: string) => id.includes("guardian"))) {
+    for (const photo of [photos.png, photos.jpeg]) {
+      const result = compile(model, photo);
+      assert.ok(result.ok);
+      const body = result.compiled.wire.body as Record<string, unknown>;
+      assert.equal(body.model, model);
+      assert.deepEqual(body.state, { text: "Review", photo: { type: "image_url", image_url: { url: photo } } });
+    }
+    assert.equal(compile(model, photos.png.replace("png", "jpeg")).error?.type, "invalid_input");
+    assert.equal(compile(model, photos.png, "https://example.invalid").error?.type, "invalid_definition");
+    assert.equal(nativeImageBinding("other", model), null);
+  }
+  assert.equal(compile("guardian-unreviewed", photos.png).error?.type, "invalid_definition");
 });
